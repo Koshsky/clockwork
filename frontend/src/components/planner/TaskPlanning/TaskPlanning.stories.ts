@@ -149,6 +149,8 @@ export const LabelColumnLayers: Story = {
   },
 }
 
+const openContributor = fn()
+
 export const WeeklyResourceBreakdown: Story = {
   tags: ['vitest'],
   args: {
@@ -163,9 +165,10 @@ export const WeeklyResourceBreakdown: Story = {
       { start_date: '2026-11-09', end_date: '2026-11-09', available: 4 },
       { start_date: '2026-11-10', end_date: '2026-11-15', available: 1 },
     ] }],
-    onEdit: fn(),
+    onEdit: openContributor,
   },
-  play: async ({ canvasElement, args }) => {
+  play: async ({ canvasElement }) => {
+    openContributor.mockClear()
     const cell = await waitFor(() => {
       const button = canvasElement.querySelector<HTMLButtonElement>('[data-resource-id="8"][data-date="2026-11-09"]')
       expect(button).toBeTruthy()
@@ -180,6 +183,6 @@ export const WeeklyResourceBreakdown: Story = {
     expect(days[1].textContent).toMatch(/2026-11-10.*0.*1/)
     expect(days[1].querySelector('button')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'P1 Install' }))
-    expect(args.onEdit).toHaveBeenCalledWith(73)
+    expect(openContributor).toHaveBeenCalledWith(73)
   },
 }
