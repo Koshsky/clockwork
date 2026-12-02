@@ -36,6 +36,9 @@ export default {
     loading: 'Загрузка...',
   },
   resource: {
+    inspect: 'Разобрать загрузку {resource} за {date}',
+    breakdown: 'Загрузка ресурса «{resource}»',
+    daily: 'Требуется {used} · Доступно {available}',
     total: 'Всего: {count}',
   },
   usage: {

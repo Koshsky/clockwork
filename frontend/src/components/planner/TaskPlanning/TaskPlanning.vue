@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import ModalForm from '@/components/common/ModalForm/ModalForm.vue'
+import { t as translate } from '@/i18n'
+import { fmtDate, toDate } from '@/domain/calendar'
 import CalendarHeader from '../CalendarHeader/CalendarHeader.vue'
 import TimelineGrid from '../TimelineGrid/TimelineGrid.vue'
 import { PlannerStates } from '@/components/common'
@@ -167,6 +170,29 @@ function usageForDayPreview(resourceId: number, day: Date): number {
   return indexedResourceUsage(demandIndex.value, resourceId, day, dragPreview.value)
 }
 
+const selection = ref<{ id: number; start: Date; end: Date } | null>(null)
+const selectedResource = computed(() => displayResources.value.find(resource => resource.id === selection.value?.id))
+const breakdown = computed(() => {
+  const cell = selection.value
+  if (!cell || !selectedResource.value) return []
+  const rows = []
+  for (const day = new Date(cell.start); day <= cell.end; day.setDate(day.getDate() + 1)) {
+    const tasks = displayProcesses.value.flatMap(process => process.tasks.flatMap(task => {
+      if (day < toDate(task.start_date) || day > toDate(task.end_date)) return []
+      const assignment = task.resources.find(resource => resource.resource_id === cell.id)
+      if (!assignment?.quantity) return []
+      return [{ id: task.id, title: task.title, project: process.project_code, quantity: assignment.quantity }]
+    }))
+    rows.push({ date: fmtDate(day), available: availableForDay(cell.id, day), used: tasks.reduce((sum, task) => sum + task.quantity, 0), tasks })
+  }
+  return rows
+})
+
+function openContributor(id: number) {
+  selection.value = null
+  emit('edit', id)
+}
+
 /** Right-click on empty space inside a process group — create a task/milestone in that process */
 function onGridCtx(p: { clientX: number; clientY: number; date: string | null; rowIndex?: number; groupId?: string }) {
   const processId = p.groupId ? Number(p.groupId) : undefined
@@ -185,7 +211,7 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
     <TimelineGrid v-if="displayProcesses.length" id="task" :origin="origin" :unit="unit" :focus-date="focusDate" :focus-group-id="focusGroupId" @ctxmenu="onGridCtx" @header-ctxmenu="(p) => emit('header-ctxmenu', p)" @visible-range="(p) => emit('visible-range', p)">
       <template #default="{ t }">
         <CalendarHeader :t="t" />
-        <ResourceHeader :t="t" :resources="displayResources" :usageFn="usageForDayPreview" :availableFn="availableForDay" :absence-by-resource="absenceByResource" />
+        <ResourceHeader :t="t" :resources="displayResources" @inspect="(id, start, end) => selection = { id, start, end }" :usageFn="usageForDayPreview" :availableFn="availableForDay" :absence-by-resource="absenceByResource" />
 
         <TaskGantt
           v-for="proc in displayProcesses"
@@ -216,5 +242,28 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
         />
       </template>
     </TimelineGrid>
+    <ModalForm :open="!!selectedResource" :title="translate('ui.resource.breakdown', { resource: selectedResource?.title || selectedResource?.code || '' })" @close="selection = null">
+      <div class="resource-days">
+        <section v-for="row in breakdown" :key="row.date">
+          <strong>{{ row.date }}</strong> · {{ translate('ui.resource.daily', { used: row.used, available: row.available ?? '—' }) }}
+          <ul v-if="row.tasks.length">
+            <li v-for="task in row.tasks" :key="task.id">
+              <button type="button" @click="openContributor(task.id)">{{ task.project }} {{ task.title }}</button> × {{ task.quantity }}
+            </li>
+          </ul>
+        </section>
+      </div>
+    </ModalForm>
   </PlannerStates>
 </template>
+
+<style scoped>
+.resource-days {
+  padding: 1rem;
+  overflow-y: auto;
+  max-height: 65vh;
+}
+.resource-days section + section {
+  margin-top: 1rem;
+}
+</style>

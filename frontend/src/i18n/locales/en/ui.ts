@@ -35,6 +35,9 @@ export default {
     loading: 'Loading...',
   },
   resource: {
+    inspect: 'Inspect {resource} usage for {date}',
+    breakdown: 'Resource usage · {resource}',
+    daily: 'Required {used} · Available {available}',
     total: 'Total: {count}',
   },
   usage: {

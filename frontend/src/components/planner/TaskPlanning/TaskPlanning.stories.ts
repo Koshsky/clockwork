@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import TaskPlanning from './TaskPlanning.vue'
 import { LABEL_WIDTH } from '../layout'
 import type { DtoDetailedProcess, DtoResource } from '@/api'
@@ -146,5 +146,40 @@ export const LabelColumnLayers: Story = {
         Math.round(label!.getBoundingClientRect().right),
       )
     })
+  },
+}
+
+export const WeeklyResourceBreakdown: Story = {
+  tags: ['vitest'],
+  args: {
+    origin: '2026-11-09',
+    unit: 'week',
+    resources: [{ id: 8, code: 'ENG', title: 'Engineers' }],
+    processes: [{
+      id: 1, title: 'Installation', project_code: 'P1', start_date: '2026-11-09', end_date: '2026-11-15',
+      tasks: [{ id: 73, title: 'Install', start_date: '2026-11-09', end_date: '2026-11-09', resources: [{ id: 8, quantity: 3 }] }],
+    }],
+    calendar: [{ resource_id: 8, periods: [
+      { start_date: '2026-11-09', end_date: '2026-11-09', available: 4 },
+      { start_date: '2026-11-10', end_date: '2026-11-15', available: 1 },
+    ] }],
+    onEdit: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const cell = await waitFor(() => {
+      const button = canvasElement.querySelector<HTMLButtonElement>('[data-resource-id="8"][data-date="2026-11-09"]')
+      expect(button).toBeTruthy()
+      return button!
+    })
+    expect(cell).toHaveTextContent('3/1')
+    await userEvent.click(cell)
+    const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog')
+    const days = dialog.querySelectorAll('section')
+    expect(days).toHaveLength(7)
+    expect(days[0].textContent).toMatch(/2026-11-09.*3.*4/)
+    expect(days[1].textContent).toMatch(/2026-11-10.*0.*1/)
+    expect(days[1].querySelector('button')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'P1 Install' }))
+    expect(args.onEdit).toHaveBeenCalledWith(73)
   },
 }

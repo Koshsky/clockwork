@@ -21,6 +21,10 @@ const props = defineProps<{
   absenceByResource?: Record<number, DtoResourceAbsenceResponse[]> | null
 }>()
 
+const emit = defineEmits<{
+  inspect: [resourceId: number, start: Date, end: Date]
+}>()
+
 interface CellUsage {
   used: number
   available: number | null
@@ -98,16 +102,19 @@ const labelsH = computed(() => resourceCells.value.length * rowH.value)
   <div class="rs-block" :style="{ top: headerHeight(t.unit, t.cellPx) + 'px' }">
     <template v-for="rc in resourceCells" :key="'r' + rc.res.id">
       <div class="rs-row" :class="{ 'rs-row--compact': !showText }">
-        <div
+        <button
+          type="button"
           v-for="(u, k) in rc.cells"
           :key="k"
           class="rs-cell"
           :data-resource-id="rc.res.id"
           :data-date="visibleCells[k].date"
+          :aria-label="translate('ui.resource.inspect', { resource: rc.res.code, date: visibleCells[k].date })"
+          @click.stop="emit('inspect', rc.res.id, visibleCells[k].start, visibleCells[k].end)"
           :style="{ left: visibleCells[k].left, width: t.cellPx + 'px' }"
         >
           <UsageCell :used="u.used" :available="u.available" :isWeekend="u.isWeekend" :show-text="showText" :absentees="u.absentees" :context-key="visibleCells[k].contextKey" />
-        </div>
+        </button>
       </div>
     </template>
   </div>
@@ -164,6 +171,8 @@ const labelsH = computed(() => resourceCells.value.length * rowH.value)
   height: 9px;
 }
 .rs-cell {
+  border: 0;
+  font: inherit;
   position: absolute;
   top: 0;
   bottom: 0;
