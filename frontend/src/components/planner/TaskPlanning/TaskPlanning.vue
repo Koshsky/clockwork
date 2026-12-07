@@ -275,6 +275,7 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
     <SidePanel
       :open="breakdownOpen && !!selectedResource"
       :title="translate('ui.resource.breakdown', { resource: selectedResource?.title || selectedResource?.code || '' })"
+      max-width="440px"
       @close="breakdownOpen = false"
     >
       <div class="resource-days">

@@ -18,6 +18,7 @@ const { dialogEl, onKeydown } = useModalFocus({
         <div
           ref="dialogEl"
           class="sp-panel"
+          :style="maxWidth ? { maxWidth } : undefined"
           role="dialog"
           aria-modal="true"
           :aria-label="title"
@@ -48,7 +49,8 @@ const { dialogEl, onKeydown } = useModalFocus({
   background: rgba(0, 0, 0, 0.4);
 }
 .sp-panel {
-  width: min(660px, 96vw);
+  width: 96vw;
+  max-width: 660px;
   height: 100%;
   background: var(--ui-surface);
   color: var(--ui-text);

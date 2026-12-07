@@ -216,6 +216,7 @@ export const WeeklyResourceBreakdown: Story = {
         expect(Math.round(bounds.top)).toBe(0)
         expect(Math.round(bounds.right)).toBe(viewport.clientWidth)
         expect(Math.round(bounds.bottom)).toBe(viewport.clientHeight)
+        expect(Math.round(bounds.width)).toBe(Math.round(Math.min(440, viewport.clientWidth * 0.96)))
       })
       const days = details.querySelectorAll('section')
       expect(days).toHaveLength(7)
