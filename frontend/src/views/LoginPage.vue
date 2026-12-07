@@ -67,6 +67,14 @@ function getError(): string | null {
   return localError.value || auth.error
 }
 
+function selectCredential(event: MouseEvent) {
+  const field = event.target
+  if (!(field instanceof HTMLInputElement)) return
+  if (field.autocomplete !== 'username' && field.autocomplete !== 'current-password') return
+  event.preventDefault()
+  field.select()
+}
+
 /**
  * Offline login: a local session without a token (data from the cache, mutations
  * go to a queue), the password is neither checked nor saved. Identity: typed
@@ -124,7 +132,7 @@ function goToRedirect() {
         <p class="lp-bsub">{{ t('auth.subtitle') }}</p>
       </div>
 
-      <form class="lp-form" @submit.prevent="onSubmit">
+      <form class="lp-form" @submit.prevent="onSubmit" @dblclick="selectCredential">
         <label class="lp-field">
           <span>{{ t('auth.login') }}</span>
           <input v-model="username" type="text" autocomplete="username" placeholder="ivanov" />
