@@ -35,6 +35,12 @@ export default {
     loading: 'Loading...',
   },
   resource: {
+    inspect: 'Inspect {resource} usage for {date}',
+    breakdown: 'Resource usage · {resource}',
+    daily: 'Required {used} · Available {available}',
+    deficit: 'Shortfall of {count}',
+    noAssignments: 'No assignments',
+    noProject: 'Project unspecified',
     total: 'Total: {count}',
   },
   usage: {

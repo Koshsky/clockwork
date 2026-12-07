@@ -58,7 +58,7 @@ function readStored(): string | null {
 
 /**
  * Base API URL for API clients: runtime override, or env.
- * undefined — clients fall back to the built-in default themselves (as before).
+ * Web requests default to the same-origin proxy. Desktop clients may use their built-in default.
  */
 export function getApiUrl(): string | undefined {
   // Override (server change) — only in the desktop build; in the web the address
@@ -66,7 +66,8 @@ export function getApiUrl(): string | undefined {
   const stored = platformCapabilities.serverSelection ? (override ?? readStored()) : null
   if (stored) return stored.replace(/\/+$/, '')
   const env = import.meta.env.VITE_API_URL
-  return env ? env.replace(/\/+$/, '') : undefined
+  if (env) return env.replace(/\/+$/, '')
+  return platformCapabilities.serverSelection ? undefined : API_PREFIX
 }
 
 /**
