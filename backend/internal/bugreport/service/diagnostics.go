@@ -16,7 +16,7 @@ const eventNavigation = "navigation"
 var (
 	reportRoutes = []string{
 		"planner", "projects", "processes", "resources", "timesheet", "employees", "users", "structure",
-		"auto-create", "permissions", "audit", "profile", "system-settings", "bug-reports",
+		"auto-create", "permissions", "audit", "profile", "system-settings", "bug-reports", "login",
 	}
 	webErrorCodes = []string{
 		"component", "window", "promise", "chunk", eventNavigation, "pdf", "timeout", "network_or_cors",

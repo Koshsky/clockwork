@@ -104,10 +104,11 @@ async function bugReportFixture(t) {
     status: () => structuredClone(state),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
     api(owner, request, options) { calls.push({ owner, request, options }); return reply() },
+    sendAnonymousReport(owner, request, isCurrent) { calls.push({ owner, request, isCurrent }); return reply() },
   }
   const ipc = createBugReportsIpc({
     ipcMain: { handle(key, fn) { handlers.set(key, fn) }, removeHandler(key) { handlers.delete(key) } },
-    trusted: event => windows.get(event), session, journal, now,
+    trusted: event => windows.get(event), session, journal, version: '2.2.0', now,
   })
   const invoke = (request, window = 1) => handlers.get(BUG_REPORT_CHANNEL)(window, { contextId: state.contextId, ...request })
   t.after(async () => { ipc.dispose(); await journal.close(); await fs.rm(directory, { recursive: true, force: true }) })
@@ -197,6 +198,49 @@ test('bug report reports an absent API explicitly to the renderer', async t => {
     description: 'Broken view', steps: 'Open planner',
   })
   assert.deepEqual(reply, { ok: false, error: 'BUG_REPORT_UNAVAILABLE', status: 404 })
+})
+
+test('anonymous desktop report keeps only public navigation and device fields and freezes retries', async t => {
+  const f = await bugReportFixture(t)
+  const events = [
+    { at: f.now(), kind: 'navigation', code: 'opened', route: 'login', request_id: 'ab'.repeat(16), status: 401 },
+    { at: f.now(), kind: 'navigation', code: 'opened', route: 'planner' },
+    { at: f.now(), kind: 'error', code: 'ERR_NETWORK', route: 'login' },
+  ]
+  const prepare = { action: 'prepareAnonymous', events }
+  assert.equal((await f.invoke(prepare)).error, 'BUG_REPORT_CONTEXT_CHANGED')
+  f.state.mode = 'signedOut'
+  f.journal.recentSnapshot = () => { throw Error('Guest diagnostics must not read the journal') }
+  const preview = await f.invoke(prepare)
+  assert.equal(preview.ok, true)
+  assert.equal(preview.value.diagnostics.frontend_version, '2.2.0')
+  assert.equal(preview.value.diagnostics.backend_version, undefined)
+  assert.deepEqual(preview.value.diagnostics.events, [{ at: f.now(), kind: 'navigation', code: 'opened', route: 'login' }])
+
+  const submit = {
+    action: 'submitAnonymous', snapshotId: preview.value.snapshotId, clientReportId: randomUUID(),
+    description: 'Login failed', steps: 'Open the login page',
+  }
+  assert.equal((await f.invoke(submit, 2)).error, 'BUG_REPORT_CONTEXT_CHANGED')
+  assert.equal((await f.invoke({ ...submit, server: 'https://other.invalid' })).error, 'BUG_REPORT_INVALID')
+  const selected = f.state.server
+  f.state.server = 'https://second.invalid/api/v1'
+  assert.equal((await f.invoke(submit)).error, 'BUG_REPORT_CONTEXT_CHANGED')
+  f.state.server = selected
+  assert.equal(f.calls.length, 0)
+  f.setReply(async () => { throw Error('simulated lost response') })
+  assert.equal((await f.invoke(submit)).error, 'BUG_REPORT_SEND_UNCONFIRMED')
+  f.setReply(async () => ({ status: 200, data: { data: { id: 3, number: 'CW-3' } } }))
+  assert.deepEqual(await f.invoke(submit), { ok: true, value: { id: 3, number: 'CW-3' } })
+  const [first, retry] = f.calls
+  assert.equal(first.request.server, selected)
+  assert.equal(first.request.body.client_report_id, submit.clientReportId)
+  assert.deepEqual(first.request.body.diagnostics, preview.value.diagnostics)
+  assert.deepEqual(retry.request, first.request)
+  assert(first.isCurrent())
+  f.navigate()
+  assert.equal(first.isCurrent(), false)
+  assert.equal((await f.invoke(submit)).error, 'BUG_REPORT_CONTEXT_CHANGED')
 })
 
 test('bug report clears proofs and recent journal when the account changes during submission', async t => {

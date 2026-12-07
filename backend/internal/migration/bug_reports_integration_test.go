@@ -54,7 +54,7 @@ INSERT INTO users (id, last_name, first_name, username, password_hash) VALUES
 		t.Fatal(err)
 	}
 	state, err := Status(t.Context(), pool)
-	if err != nil || state.Version != 16 || state.Dirty {
+	if err != nil || state.Version != 17 || state.Dirty {
 		t.Fatalf("bug reports upgrade: %+v, %v", state, err)
 	}
 	var kind string

@@ -6,9 +6,8 @@ technical error report.
 
 1. **User interface or saving problem.** Open the bug icon at the lower right and
    submit a [bug report](bug-reports.md). Find it under **Admin → Bug reports** in
-   the web app. Submission requires signing in. For sign-in or startup issues,
-   check the server logs as described below. A browser reload clears web history.
-   Electron keeps rotated local logs.
+   the web app. Reports from the sign-in screen are anonymous. A browser reload
+   clears web history. Electron keeps rotated local logs.
 2. **Find the server request.** Use the safe `X-Request-ID`, time and backend
    version from that report to select the backend's JSON logs. In the managed
    layout the API service is `erp`:

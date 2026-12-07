@@ -1,6 +1,6 @@
-import { webDiagnostics } from '@/diagnostics/web'
+import { guestWebDiagnostics, webDiagnostics } from '@/diagnostics/web'
 import { recentReportEvents, REPORT_EVENT_WINDOW_MS } from './journal'
-import type { BugReportDiagnostics, BugReportEvent } from './types'
+import type { BugReportDiagnostics, BugReportEvent, BugReportMode } from './types'
 
 export function browserEnvironment(ua: string) {
   const matchers = [
@@ -26,8 +26,8 @@ function dimension(value: number) {
   return Number.isInteger(value) && value > 0 && value <= 65535 ? value : undefined
 }
 
-export function prepareBrowserBugReport(trail: BugReportEvent[]): BugReportDiagnostics {
-  const history = webDiagnostics.snapshot()
+export function prepareBrowserBugReport(trail: BugReportEvent[], mode: BugReportMode): BugReportDiagnostics {
+  const history = (mode === 'anonymous' ? guestWebDiagnostics : webDiagnostics).snapshot()
   const now = Date.now()
   const errors = history.records.map<BugReportEvent>(event => ({
     at: event.last_seen,

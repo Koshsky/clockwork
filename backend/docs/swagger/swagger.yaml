@@ -1099,6 +1099,8 @@ definitions:
     type: object
   dto.ReportDetail:
     properties:
+      anonymous:
+        type: boolean
       author_id:
         type: integer
       author_name:
@@ -1125,6 +1127,8 @@ definitions:
     type: object
   dto.ReportSummary:
     properties:
+      anonymous:
+        type: boolean
       author_id:
         type: integer
       author_name:
@@ -2695,6 +2699,111 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Get a bug report
+      tags:
+      - Bug reports
+  /bug-reports/anonymous:
+    post:
+      consumes:
+      - application/json
+      description: Save a report without an account. Repeating the same payload and
+        client report ID returns the existing anonymous receipt.
+      operationId: createAnonymousBugReport
+      parameters:
+      - description: Bug report
+        in: body
+        name: report
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.SuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.Receipt'
+                error:
+                  type: object
+              type: object
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.SuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.Receipt'
+                error:
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "409":
+          description: Conflict
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "413":
+          description: Request Entity Too Large
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+      summary: Submit a bug report anonymously
       tags:
       - Bug reports
   /milestone:

@@ -39,3 +39,5 @@ export function createBugReportJournal(now = Date.now) {
 }
 
 export const bugReportJournal = createBugReportJournal()
+
+export const guestBugReportJournal = createBugReportJournal()

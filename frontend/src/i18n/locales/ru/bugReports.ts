@@ -1,12 +1,14 @@
 export default {
   title: 'Сообщить об ошибке',
-  signInRequired: 'Войдите, чтобы отправить баг-репорт.',
+  serverRequired: 'Выберите сервер Clockwork, чтобы отправить баг-репорт.',
   supportTitle: 'Баг-репорты',
   description: 'Что пошло не так?',
   descriptionPlaceholder: 'Опишите, что произошло и чего вы ожидали.',
   steps: 'Как повторить?',
   stepsPlaceholder: 'Укажите, куда зайти и что нажать.',
   attachment: 'Что приложится автоматически?',
+  attachmentAnonymous: 'Отчёт будет отправлен анонимно, без привязки к учётной записи.',
+  attachmentGuestEvents: 'Переход на страницу входа и доступные технические сведения о её ошибках.',
   attachmentAccount: 'Учётная запись Clockwork и время отправки.',
   attachmentWeb: 'Операционная система, браузер, размер окна и версии приложения.',
   attachmentDesktop: 'Операционная система, архитектура, объём памяти, размер окна и версии приложения.',
@@ -35,6 +37,7 @@ export default {
   previous: 'Назад',
   next: 'Дальше',
   pageRange: '{first}–{last} из {total}',
+  anonymousAuthor: 'Анонимно',
   deletedAuthor: 'Учётная запись удалена',
   environment: 'Устройство и версии',
   fields: {

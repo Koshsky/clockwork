@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto')
 const routes = require('./api-routes.json')
 const { bounded } = require('./protocol.cjs')
+const ANONYMOUS_REPORT_PATH = '/bug-reports/anonymous'
 
 function normalizeServer(value) {
   const url = new URL(value)
@@ -20,7 +21,11 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
   const status = () => ({ server, user: user && structuredClone(user), mode, persistent, offlineAvailable, needsLogin, contextId, revision, expiresAt: expiresAt(access || '') })
   function emit(identity = false) {
     revision++
-    if (identity) { contextId = randomUUID(); onIdentity(status()) }
+    if (identity) {
+      contextId = randomUUID()
+      for (const request of requests.values()) if (request.anonymous) request.controller.abort()
+      onIdentity(status())
+    }
     for (const listener of listeners) { try { listener(status()) } catch { /* Views cannot block the session owner. */ } }
   }
   function reset() {
@@ -44,7 +49,7 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       const text = await response.text()
       if (text.length > 8 * 1024 * 1024) throw new Error('SESSION_RESPONSE_LIMIT')
       // Older backends can answer the report route with Gin's plaintext fallback.
-      const reportRouteMissing = method === 'POST' && route === '/bug-reports' && [404, 405].includes(response.status)
+      const reportRouteMissing = method === 'POST' && [ANONYMOUS_REPORT_PATH, '/bug-reports'].includes(route) && [404, 405].includes(response.status)
       const data = text && !reportRouteMissing ? JSON.parse(text) : null
       if (!bounded(data, 8 * 1024 * 1024)) throw new Error('SESSION_RESPONSE_LIMIT')
       try {
@@ -153,9 +158,28 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       if (!server) return false
       try { return (await wire(server, '/health', 'GET')).status < 500 } catch { return false }
     },
+    async sendAnonymousReport(owner, request, isDocumentCurrent) {
+      const base = request.server, own = epoch
+      const current = () => !stopped && own === epoch && mode === 'signedOut' &&
+        base && server === base && contextId === request.contextId && isDocumentCurrent()
+      if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
+      if (requests.size >= 64) throw new Error('SESSION_BUSY')
+      const requestId = randomUUID()
+      const controller = new AbortController()
+      requests.set(requestId, { owner, controller, abortOnDetach: true, anonymous: true })
+      try {
+        const headers = { 'Accept-Language': request.locale === 'en' ? 'en' : 'ru' }
+        const result = await wire(base, ANONYMOUS_REPORT_PATH, 'POST', request.body, headers, controller.signal)
+        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
+        return result
+      } catch (error) {
+        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
+        throw error
+      } finally { requests.delete(requestId) }
+    },
     async api(owner, request, internal = {}) {
       const route = routes.find(item => item.operation === request.operation)
-      if (!route) throw new Error('SESSION_INVALID_REQUEST')
+      if (!route || route.path === ANONYMOUS_REPORT_PATH) throw new Error('SESSION_INVALID_REQUEST')
       if (request.contextId !== contextId) throw new Error('SESSION_CONTEXT_CHANGED')
       if (!server || !user || mode === 'signedOut') return { status: 401, data: { error: { code: 'UNAUTHORIZED' } } }
       if (interceptApi && !internal.bypassQueue) return interceptApi(request, options => this.api(owner, request, { bypassQueue: true, ...options }))

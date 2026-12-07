@@ -28,6 +28,7 @@ let listRequest: AbortController | undefined
 let detailRequest: AbortController | undefined
 
 function author(item: BugReportSummary) {
+  if (item.anonymous) return t('bugReports.anonymousAuthor')
   return item.author_name || (item.author_id ? `#${item.author_id}` : t('bugReports.deletedAuthor'))
 }
 

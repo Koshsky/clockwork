@@ -31,6 +31,8 @@ try {
   const access = 'fixture.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url') + '.fixture'
   const permissions = ['project', 'process', 'task', 'resource', 'assignment', 'milestone', 'worker', 'user'].flatMap(resource => ['view', 'create', 'update', 'delete'].map(action => ({ resource, action, scope: 'all' })))
   const requests = [], foreign = [], violations = [], errors = []
+  const anonymousSubmissions = []
+  const anonymousPath = '/api/v1/bug-reports/anonymous'
   context.on('request', request => {
     const url = new URL(request.url())
     if (url.origin !== base && !['data:', 'blob:'].includes(url.protocol)) foreign.push(url.origin)
@@ -39,7 +41,13 @@ try {
   await context.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url()), name = url.pathname
     let data = {}, status = 200
-    if (name.endsWith('/auth/login')) { authenticated = true; data = { access_token: access, user } }
+    if (name === anonymousPath && route.request().method() === 'POST') {
+      const { authorization, cookie } = await route.request().allHeaders()
+      anonymousSubmissions.push({ authorization, cookie, body: route.request().postDataJSON() })
+      if (anonymousSubmissions.length === 1) return route.abort('failed')
+      data = { id: 42, number: 'CW-42' }
+    }
+    else if (name.endsWith('/auth/login')) { authenticated = true; data = { access_token: access, user } }
     else if (name.endsWith('/auth/refresh')) { status = authenticated ? 200 : 401; data = authenticated ? { access_token: access, user } : {} }
     else if (name.endsWith('/about')) data = { version: '1.6.0', changelog_ru: 'private-canary', changelog_en: 'private-canary' }
     else if (name.endsWith('/permissions/me')) data = permissions
@@ -72,18 +80,34 @@ try {
   const signedOutBounds = await launcher.boundingBox()
   const { width, height } = page.viewportSize()
   expect(signedOutBounds).toEqual({ x: width - 30, y: height - 82, width: 30, height: 30 })
+  const username = page.locator('input[autocomplete=username]')
+  const password = page.locator('input[autocomplete=current-password]')
+  await username.fill('login-canary')
+  await password.fill('private-canary')
+  await context.addCookies([{ name: 'guest-cookie-canary', value: 'absent', url: base, httpOnly: true }])
   await launcher.press('Enter')
   const bugReport = page.getByRole('dialog', { name: 'Сообщить об ошибке' })
-  await expect(bugReport).toContainText('Войдите, чтобы отправить баг-репорт.')
-  await expect(bugReport.locator('form')).toHaveCount(0)
+  const description = 'Не открывается экран входа'
+  const steps = 'Открыть страницу входа'
+  await bugReport.locator('textarea').nth(0).fill(description)
+  await bugReport.locator('textarea').nth(1).fill(steps)
+  expect(anonymousSubmissions).toHaveLength(0)
+  await bugReport.getByRole('button', { name: 'Отправить баг-репорт' }).click()
+  await bugReport.getByRole('button', { name: 'Повторить отправку' }).click()
+  await expect(bugReport).toContainText('CW-42')
+  expect(anonymousSubmissions).toHaveLength(2)
+  expect(anonymousSubmissions[1]).toEqual(anonymousSubmissions[0])
+  const { authorization, cookie, body } = anonymousSubmissions[0]
+  expect(authorization).toBeUndefined()
+  expect(cookie).toBeUndefined()
+  expect(body).toMatchObject({ description, steps, diagnostics: { schema: 1, platform: 'web' } })
+  expect(JSON.stringify(body)).not.toMatch(/login-canary|private-canary|guest-cookie-canary/)
   await page.keyboard.press('Escape')
   await expect(launcher).toBeFocused()
   await page.evaluate(async () => (await import('/src/diagnostics/web.ts')).openDiagnostics())
   await expect(page.locator('[role=dialog]')).toBeVisible()
   await expect.poll(() => page.locator('#web-diagnostic-report').inputValue()).toContain('1.6.0')
   await page.getByRole('button', { name: 'Закрыть', exact: true }).first().click()
-  const username = page.locator('input[autocomplete=username]')
-  const password = page.locator('input[autocomplete=current-password]')
   const accent = await page.locator('.lp-btn').evaluate(button => getComputedStyle(button).backgroundColor)
   async function expectWholeValueSelected(field) {
     await field.dblclick({ position: { x: 27, y: 20 } })
@@ -216,8 +240,8 @@ try {
   expect(await page.evaluate(() => window.fixtureDiagnostics.webDiagnostics.snapshot().records)).toEqual([])
   expect(foreign).toEqual([]); expect(violations).toEqual([])
   expect(errors.filter(error => error !== 'intentional-private-canary')).toEqual([])
-  expect(requests.some(p => /telemetry|diagnostic|report/.test(p))).toBe(false)
-  console.log('PASS web diagnostics: login/manual report, actual HTTP errors and request ID, promise/chunk hooks, two isolated tabs, navigation/Gantt days+weeks/PDF/print/shortcuts, handled PDF error/retry, offline/recovery and cross-tab epoch reset; unchanged CSP and no upload')
+  expect(requests.filter(p => /telemetry|diagnostic|report/.test(p))).toEqual([anonymousPath, anonymousPath])
+  console.log('PASS web diagnostics: anonymous report and retry without credentials, actual HTTP errors and request ID, promise/chunk hooks, isolated tabs, Gantt/PDF/print, offline/recovery and cross-tab epoch reset; no background upload')
 } finally {
   await browser?.close()
   await server.close()

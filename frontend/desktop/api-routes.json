@@ -103,6 +103,13 @@
     "query": []
   },
   {
+    "operation": "POST /bug-reports/anonymous",
+    "method": "POST",
+    "path": "/bug-reports/anonymous",
+    "pathTypes": {},
+    "query": []
+  },
+  {
     "operation": "GET /bug-reports/{id}",
     "method": "GET",
     "path": "/bug-reports/{id}",

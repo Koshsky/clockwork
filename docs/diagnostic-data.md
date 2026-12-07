@@ -78,7 +78,8 @@ and attached diagnostics are accessible through the bug report permission.
 
 There is no automatic client diagnostic upload to developers or third parties.
 The [bug report form](bug-reports.md) sends a bounded snapshot to the current
-Clockwork server after the signed-in user confirms submission.
+Clockwork server when the user confirms submission. A report sent before sign-in
+uses the guest context and excludes account data.
 The existing backend trace export remains governed by `tracing.enabled` (disabled
 in the supplied production configuration). O02 does not silently enable or add
 any telemetry destination, sampling override, public endpoint or consent flag.

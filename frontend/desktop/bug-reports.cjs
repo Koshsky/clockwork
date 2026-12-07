@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto')
 const { totalmem } = require('node:os')
 const { bounded } = require('./protocol.cjs')
+const { diagnosticEvent } = require('./command-diagnostics.cjs')
 
 const CHANNEL = 'erp:bug-reports'
 const OPERATION = 'POST /bug-reports'
@@ -21,13 +22,14 @@ const safeReply = (error, status) => ({ ok: false, error, ...(status ? { status 
 function validRequest(request) {
   if (!bounded(request, MAX_BYTES) || !request || typeof request !== 'object' ||
       typeof request.contextId !== 'string' || request.contextId.length > 128) return false
-  const allowed = request.action === 'prepare'
+  const prepare = request.action === 'prepare' || request.action === 'prepareAnonymous'
+  const allowed = prepare
     ? ['action', 'contextId', 'events', 'viewportWidth', 'viewportHeight']
-    : request.action === 'submit'
+    : request.action === 'submit' || request.action === 'submitAnonymous'
       ? ['action', 'contextId', 'snapshotId', 'clientReportId', 'description', 'steps', 'locale']
       : []
   if (!allowed.length || Object.keys(request).some(key => !allowed.includes(key))) return false
-  if (request.action === 'prepare') return Array.isArray(request.events) && request.events.length <= MAX_EVENTS
+  if (prepare) return Array.isArray(request.events) && request.events.length <= MAX_EVENTS
   if (typeof request.snapshotId !== 'string' || !UUID.test(request.snapshotId) ||
       typeof request.clientReportId !== 'string' || !UUID.test(request.clientReportId) ||
       typeof request.description !== 'string' || typeof request.steps !== 'string' ||
@@ -37,8 +39,7 @@ function validRequest(request) {
   return descriptionLength > 0 && descriptionLength <= 2000 && stepsLength > 0 && stepsLength <= 4000
 }
 
-function captureDiagnostics(journal, request, now) {
-  const snapshot = journal.recentSnapshot()
+function captureDiagnostics(snapshot, request, now, anonymous) {
   const events = []
   const recent = at => Number.isSafeInteger(at) && at > 0 && at >= now - EVENT_WINDOW_MS && at <= now
   for (const row of snapshot.records) {
@@ -55,7 +56,8 @@ function captureDiagnostics(journal, request, now) {
     })
   }
   for (const event of request.events) {
-    if (!event || !recent(event.at) || !PAGE_KEYS.has(event.route)) continue
+    if (!event || !recent(event.at)) continue
+    if (anonymous ? event.route !== 'login' : !PAGE_KEYS.has(event.route)) continue
     const navigation = event.kind === 'navigation' && event.code === 'opened'
     const inspect = event.kind === 'action' && event.code === 'resource_usage_opened' && event.route === 'planner'
     if (navigation || inspect) events.push({ at: event.at, kind: event.kind, code: event.code, route: event.route })
@@ -73,7 +75,7 @@ function captureDiagnostics(journal, request, now) {
   return diagnostics
 }
 
-function createBugReportsIpc({ ipcMain, trusted, session, journal, now = Date.now }) {
+function createBugReportsIpc({ ipcMain, trusted, session, journal, version, now = Date.now }) {
   const prepared = new Map()
   let context = session.status().contextId
   let disposed = false
@@ -88,18 +90,24 @@ function createBugReportsIpc({ ipcMain, trusted, session, journal, now = Date.no
     if (!window) return safeReply('BUG_REPORT_UNTRUSTED')
     if (!validRequest(request)) return safeReply('BUG_REPORT_INVALID')
     const owner = window.contents.id, document = window.document
+    const anonymous = request.action === 'prepareAnonymous' || request.action === 'submitAnonymous'
+    const server = session.status().server
     const matches = () => {
       if (disposed || window.contents.isDestroyed() || document !== window.document) return false
       const current = session.status()
-      return current.contextId === request.contextId && current.user != null && current.mode !== 'signedOut'
+      return current.contextId === request.contextId && current.server === server &&
+        (anonymous ? Boolean(server) && current.mode === 'signedOut' : current.user != null && current.mode !== 'signedOut')
     }
     if (!matches()) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
-    if (request.action === 'prepare') {
+    if (request.action === 'prepare' || request.action === 'prepareAnonymous') {
       if (prepared.get(owner)?.pending) return safeReply('BUG_REPORT_BUSY')
       try {
         const snapshotId = randomUUID()
-        const diagnostics = captureDiagnostics(journal, request, now())
-        prepared.set(owner, { snapshotId, diagnostics, context: request.contextId, document })
+        const snapshot = anonymous
+          ? { frontend_version: diagnosticEvent('diagnostic', null, { version }).version, records: [] }
+          : journal.recentSnapshot()
+        const diagnostics = captureDiagnostics(snapshot, request, now(), anonymous)
+        prepared.set(owner, { snapshotId, diagnostics, context: request.contextId, document, server, anonymous })
         return { ok: true, value: { snapshotId, diagnostics } }
       } catch {
         return safeReply('BUG_REPORT_UNAVAILABLE')
@@ -108,9 +116,9 @@ function createBugReportsIpc({ ipcMain, trusted, session, journal, now = Date.no
 
     const snapshot = prepared.get(owner)
     if (!snapshot || snapshot.snapshotId !== request.snapshotId || snapshot.context !== request.contextId ||
-        snapshot.document !== document) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
+        snapshot.document !== document || snapshot.server !== server || snapshot.anonymous !== anonymous) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
     if (snapshot.pending) return safeReply('BUG_REPORT_BUSY')
-    if (session.status().mode !== 'online') return safeReply('BUG_REPORT_OFFLINE')
+    if (!anonymous && session.status().mode !== 'online') return safeReply('BUG_REPORT_OFFLINE')
 
     const body = {
       client_report_id: request.clientReportId.toLowerCase(), description: request.description.trim(),
@@ -124,9 +132,12 @@ function createBugReportsIpc({ ipcMain, trusted, session, journal, now = Date.no
     snapshot.body = body
     snapshot.pending = true
     try {
-      const result = await session.api(owner + ':' + document, {
-        operation: OPERATION, contextId: request.contextId, requestId: randomUUID(), locale: request.locale, body,
-      }, { bypassQueue: true, isCurrent: matches, abortOnDetach: true })
+      const origin = owner + ':' + document
+      const parameters = { contextId: request.contextId, locale: request.locale, body }
+      const result = anonymous
+        ? await session.sendAnonymousReport(origin, { ...parameters, server }, matches)
+        : await session.api(origin, { ...parameters, operation: OPERATION, requestId: randomUUID() },
+          { bypassQueue: true, isCurrent: matches, abortOnDetach: true })
       if (!matches()) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
       if (result.status !== 200 && result.status !== 201) {
         const code = result.data?.error?.code

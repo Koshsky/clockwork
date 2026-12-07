@@ -1,12 +1,14 @@
 export default {
   title: 'Report a bug',
-  signInRequired: 'Sign in to send a bug report.',
+  serverRequired: 'Select a Clockwork server to send a bug report.',
   supportTitle: 'Bug reports',
   description: 'What went wrong?',
   descriptionPlaceholder: 'Describe what happened and what you expected.',
   steps: 'How can we reproduce it?',
   stepsPlaceholder: 'Tell us where to go and what to click.',
   attachment: 'What is attached automatically?',
+  attachmentAnonymous: 'Your report is sent anonymously without an account attached.',
+  attachmentGuestEvents: 'Opening the sign-in page and available technical details of its errors.',
   attachmentAccount: 'Your Clockwork account and the time you submit the report.',
   attachmentWeb: 'Your operating system, browser, window size and application versions.',
   attachmentDesktop: 'Your operating system, architecture, memory, window size and application versions.',
@@ -35,6 +37,7 @@ export default {
   previous: 'Previous',
   next: 'Next',
   pageRange: '{first}–{last} of {total}',
+  anonymousAuthor: 'Anonymous',
   deletedAuthor: 'Account deleted',
   environment: 'Device and versions',
   fields: {

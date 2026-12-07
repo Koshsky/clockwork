@@ -1,6 +1,6 @@
 import { currentLocale } from '@/i18n'
 import { desktopSessionState } from '@/session/desktop'
-import type { BugReportDiagnostics, BugReportEvent, BugReportReceipt, BugReportRequest } from './types'
+import type { BugReportDiagnostics, BugReportEvent, BugReportMode, BugReportReceipt, BugReportRequest } from './types'
 
 interface PreparedReport {
   snapshotId: string
@@ -8,7 +8,7 @@ interface PreparedReport {
 }
 
 interface PrepareRequest {
-  action: 'prepare'
+  action: 'prepare' | 'prepareAnonymous'
   contextId: string
   events: BugReportEvent[]
   viewportWidth: number
@@ -16,7 +16,7 @@ interface PrepareRequest {
 }
 
 interface SubmitRequest {
-  action: 'submit'
+  action: 'submit' | 'submitAnonymous'
   contextId: string
   snapshotId: string
   clientReportId: string
@@ -38,39 +38,44 @@ export class NativeBugReportError extends Error {
   }
 }
 
-export function getNativeBugReportContext(): string | null {
+export function getNativeBugReportContext(mode: BugReportMode = 'authenticated'): string | null {
   const session = desktopSessionState.value
-  return session?.user && session.mode !== 'signedOut' ? session.contextId : null
+  if (!session?.server) return null
+  const signedOut = session.mode === 'signedOut'
+  if (mode === 'anonymous') return signedOut ? session.contextId : null
+  return session.user && !signedOut ? session.contextId : null
 }
 
-function assertNativeContext(contextId: string) {
-  if (getNativeBugReportContext() !== contextId) throw new NativeBugReportError('BUG_REPORT_CONTEXT_CHANGED')
+function assertNativeContext(contextId: string, mode: BugReportMode) {
+  if (getNativeBugReportContext(mode) !== contextId) throw new NativeBugReportError('BUG_REPORT_CONTEXT_CHANGED')
 }
 
-function nativeBridge(contextId: string) {
-  assertNativeContext(contextId)
+function nativeBridge(contextId: string, mode: BugReportMode) {
+  assertNativeContext(contextId, mode)
   const bridge = window.erpDesktop?.bugReports
   if (!bridge) throw new NativeBugReportError('BUG_REPORT_UNAVAILABLE')
   return bridge
 }
 
-async function readReply<T>(contextId: string, result: Promise<Reply<T>>, failureCode: string): Promise<T> {
+async function readReply<T>(contextId: string, mode: BugReportMode, result: Promise<Reply<T>>, failureCode: string): Promise<T> {
   const reply = await result.catch(() => null)
-  assertNativeContext(contextId)
+  assertNativeContext(contextId, mode)
   if (!reply) throw new NativeBugReportError(failureCode)
   if (!reply.ok) throw new NativeBugReportError(reply.error, reply.status)
   return reply.value
 }
 
-export function prepareNativeBugReport(contextId: string, events: BugReportEvent[]): Promise<PreparedReport> {
-  return readReply(contextId, nativeBridge(contextId).request({
-    action: 'prepare', contextId, events, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+export function prepareNativeBugReport(contextId: string, events: BugReportEvent[], mode: BugReportMode = 'authenticated'): Promise<PreparedReport> {
+  return readReply(contextId, mode, nativeBridge(contextId, mode).request({
+    action: mode === 'anonymous' ? 'prepareAnonymous' : 'prepare',
+    contextId, events, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
   }), 'BUG_REPORT_UNAVAILABLE')
 }
 
-export function submitNativeBugReport(contextId: string, snapshotId: string, request: Omit<BugReportRequest, 'diagnostics'>): Promise<BugReportReceipt> {
-  return readReply(contextId, nativeBridge(contextId).request({
-    action: 'submit', contextId, snapshotId, clientReportId: request.client_report_id,
+export function submitNativeBugReport(contextId: string, snapshotId: string, request: Omit<BugReportRequest, 'diagnostics'>, mode: BugReportMode = 'authenticated'): Promise<BugReportReceipt> {
+  return readReply(contextId, mode, nativeBridge(contextId, mode).request({
+    action: mode === 'anonymous' ? 'submitAnonymous' : 'submit',
+    contextId, snapshotId, clientReportId: request.client_report_id,
     description: request.description, steps: request.steps, locale: currentLocale(),
   }), 'BUG_REPORT_SEND_UNCONFIRMED')
 }

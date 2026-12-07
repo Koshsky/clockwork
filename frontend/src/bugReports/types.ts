@@ -1,7 +1,9 @@
+export type BugReportMode = 'anonymous' | 'authenticated'
+
 export const BUG_REPORT_ROUTES = [
   'planner', 'projects', 'processes', 'resources', 'timesheet', 'employees',
   'users', 'structure', 'auto-create', 'permissions', 'audit', 'profile',
-  'system-settings', 'bug-reports',
+  'system-settings', 'bug-reports', 'login',
 ] as const
 
 export interface BugReportEvent {
@@ -44,6 +46,7 @@ export interface BugReportReceipt {
 export interface BugReportSummary extends BugReportReceipt {
   author_id?: number | null
   author_name?: string
+  anonymous?: boolean
   created_at: string
   description: string
 }

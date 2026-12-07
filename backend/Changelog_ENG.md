@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The API stores user-submitted bug reports with bounded diagnostics and separately authorized support access.
+- The API stores signed-in and anonymous bug reports with bounded diagnostics and separate support access.
 
 ## [1.7.0] - 2026-12-07
 

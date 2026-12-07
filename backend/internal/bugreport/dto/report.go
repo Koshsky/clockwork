@@ -43,6 +43,7 @@ type Receipt struct {
 type ReportSummary struct {
 	Receipt
 
+	Anonymous   bool      `json:"anonymous,omitempty"`
 	AuthorID    *int64    `json:"author_id"`
 	AuthorName  string    `json:"author_name,omitempty"`
 	CreatedAt   time.Time `json:"created_at"            binding:"required"`

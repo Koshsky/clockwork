@@ -204,10 +204,58 @@ test('bounded session IPC rejects extra auth/URL/native fields and malformed req
 })
 
 test('ordinary renderer session IPC cannot send or read bug reports directly', () => {
-  for (const operation of ['POST /bug-reports', 'GET /bug-reports', 'GET /bug-reports/{id}']) {
+  for (const operation of ['POST /bug-reports', 'POST /bug-reports/anonymous', 'GET /bug-reports', 'GET /bug-reports/{id}']) {
     assert.equal(valid({ action: 'api', operation, contextId: 'context', requestId: 'request' }), false)
   }
 })
+
+test('anonymous report uses the selected server and keeps credentials and reauthentication off the wire', async t => {
+  const f = fixture({ fetch: async url => {
+    if (url.endsWith('/bug-reports/anonymous')) return new Response('404 page not found', {
+      status: 404, headers: { 'Content-Type': 'text/plain' },
+    })
+    return reply(success())
+  } })
+  t.after(() => f.service.stop())
+  const { server, contextId } = await f.service.selectServer('https://erp.example')
+  const request = { server, contextId, locale: 'en', body: { description: 'Failed login' } }
+  await assert.rejects(f.service.sendAnonymousReport('1:0', { ...request, server: 'https://other.example' }, () => true), /SESSION_CONTEXT_CHANGED/)
+  await assert.rejects(f.service.sendAnonymousReport('1:0', request, () => false), /SESSION_CONTEXT_CHANGED/)
+  assert.equal(f.calls.length, 0)
+  assert.deepEqual(await f.service.sendAnonymousReport('1:0', request, () => true), { status: 404, data: null })
+  assert.equal(f.calls.length, 1)
+  assert.equal(f.calls[0].url, 'https://erp.example/api/v1/bug-reports/anonymous')
+  assert.equal(f.calls[0].method, 'POST')
+  assert.equal(f.calls[0].credentials, 'omit')
+  assert.equal(f.calls[0].redirect, 'error')
+  assert.deepEqual(f.calls[0].headers, { 'Content-Type': 'application/json', 'Accept-Language': 'en' })
+
+  const active = await f.service.login('user7', 'password')
+  await assert.rejects(f.service.sendAnonymousReport('1:0', { ...request, contextId: active.contextId }, () => true), /SESSION_CONTEXT_CHANGED/)
+  await assert.rejects(f.service.api('1:0', api(f.service, 'POST /bug-reports/anonymous')), /SESSION_INVALID_REQUEST/)
+  assert.equal(f.calls.filter(call => call.url.endsWith('/bug-reports/anonymous')).length, 1)
+})
+
+for (const change of ['server', 'document', 'login']) {
+  test('anonymous report aborts in-flight transport after ' + change + ' changes', async t => {
+    const report = defer(), login = defer()
+    const f = fixture({ fetch: async url => url.endsWith('/auth/login') ? login.promise : report.promise })
+    t.after(() => f.service.stop())
+    await f.service.selectServer('https://erp.example')
+    const authenticating = change === 'login' ? f.service.login('user7', 'password') : undefined
+    const { server, contextId } = f.service.status()
+    let attached = true
+    const attempt = f.service.sendAnonymousReport('1:0', { server, contextId, body: {} }, () => attached)
+    const call = f.calls.find(item => item.url.endsWith('/bug-reports/anonymous'))
+    assert.equal(call.signal.aborted, false)
+    if (change === 'server') await f.service.selectServer('https://second.example')
+    if (change === 'document') { attached = false; f.service.detach('1:0') }
+    if (change === 'login') { login.resolve(reply(success())); await authenticating }
+    assert.equal(call.signal.aborted, true)
+    report.resolve(reply({ data: { id: 3, number: 'CW-3' } }, 201))
+    await assert.rejects(attempt, /SESSION_CONTEXT_CHANGED/)
+  })
+}
 
 test('bug report submission preserves an old server’s plaintext route status', async t => {
   let status = 404

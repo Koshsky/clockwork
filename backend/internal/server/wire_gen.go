@@ -192,7 +192,7 @@ func InitializeApp(version string) (*App, error) {
 	auditModule := audit.ProvideModule(auditHandler, auditConfig)
 	service7 := service3.New(repositoryRepository)
 	handler := delivery17.NewHandler(slogLogger, service7, middleware)
-	bugreportModule := bugreport.ProvideModule(handler)
+	bugreportModule := bugreport.ProvideModule(handler, provider, jwtConfig)
 	v2 := ProvideModules(module, userModule, planningModule, projectmgmtModule, timesheetModule, autocreateModule, authzModule, auditModule, bugreportModule)
 	app, err := New(configConfig, slogLogger, pool, authMiddleware, profilerProfiler, metricsMetrics, outcomes, tracer, idempotencyMiddleware, auditMiddleware, retention, policyStore, userService, redisClient, provider, v2)
 	if err != nil {

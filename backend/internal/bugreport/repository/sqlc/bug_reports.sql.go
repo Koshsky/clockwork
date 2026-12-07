@@ -68,6 +68,25 @@ func (q *Queries) DeleteExpiredBugReports(ctx context.Context, arg DeleteExpired
 	return result.RowsAffected(), nil
 }
 
+const findAnonymousBugReportReceipt = `-- name: FindAnonymousBugReportReceipt :one
+SELECT id, content_hash
+FROM bug_reports
+WHERE anonymous AND client_report_id = $1
+FOR SHARE
+`
+
+type FindAnonymousBugReportReceiptRow struct {
+	ID          int64
+	ContentHash []byte
+}
+
+func (q *Queries) FindAnonymousBugReportReceipt(ctx context.Context, clientReportID uuid.UUID) (FindAnonymousBugReportReceiptRow, error) {
+	row := q.db.QueryRow(ctx, findAnonymousBugReportReceipt, clientReportID)
+	var i FindAnonymousBugReportReceiptRow
+	err := row.Scan(&i.ID, &i.ContentHash)
+	return i, err
+}
+
 const findBugReportReceipt = `-- name: FindBugReportReceipt :one
 SELECT id, content_hash
 FROM bug_reports
@@ -95,6 +114,7 @@ func (q *Queries) FindBugReportReceipt(ctx context.Context, arg FindBugReportRec
 const getBugReport = `-- name: GetBugReport :one
 SELECT r.id,
        r.author_id,
+       r.anonymous,
        coalesce(concat_ws(' ', u.last_name, u.first_name, u.middle_name), '')::text AS author_name,
        r.created_at,
        r.description,
@@ -108,6 +128,7 @@ WHERE r.id = $1
 type GetBugReportRow struct {
 	ID          int64
 	AuthorID    pgtype.Int8
+	Anonymous   bool
 	AuthorName  string
 	CreatedAt   time.Time
 	Description string
@@ -121,6 +142,7 @@ func (q *Queries) GetBugReport(ctx context.Context, id int64) (GetBugReportRow, 
 	err := row.Scan(
 		&i.ID,
 		&i.AuthorID,
+		&i.Anonymous,
 		&i.AuthorName,
 		&i.CreatedAt,
 		&i.Description,
@@ -128,6 +150,34 @@ func (q *Queries) GetBugReport(ctx context.Context, id int64) (GetBugReportRow, 
 		&i.Diagnostics,
 	)
 	return i, err
+}
+
+const insertAnonymousBugReport = `-- name: InsertAnonymousBugReport :one
+INSERT INTO bug_reports (anonymous, client_report_id, content_hash, description, steps, diagnostics)
+VALUES (TRUE, $1, $2,
+        $3, $4, $5)
+RETURNING id
+`
+
+type InsertAnonymousBugReportParams struct {
+	ClientReportID uuid.UUID
+	ContentHash    []byte
+	Description    string
+	Steps          string
+	Diagnostics    json.RawMessage
+}
+
+func (q *Queries) InsertAnonymousBugReport(ctx context.Context, arg InsertAnonymousBugReportParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertAnonymousBugReport,
+		arg.ClientReportID,
+		arg.ContentHash,
+		arg.Description,
+		arg.Steps,
+		arg.Diagnostics,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertBugReport = `-- name: InsertBugReport :one
@@ -163,6 +213,7 @@ func (q *Queries) InsertBugReport(ctx context.Context, arg InsertBugReportParams
 const listBugReports = `-- name: ListBugReports :many
 SELECT r.id,
        r.author_id,
+       r.anonymous,
        coalesce(concat_ws(' ', u.last_name, u.first_name, u.middle_name), '')::text AS author_name,
        r.created_at,
        left(r.description, 160)::text AS description
@@ -180,6 +231,7 @@ type ListBugReportsParams struct {
 type ListBugReportsRow struct {
 	ID          int64
 	AuthorID    pgtype.Int8
+	Anonymous   bool
 	AuthorName  string
 	CreatedAt   time.Time
 	Description string
@@ -197,6 +249,7 @@ func (q *Queries) ListBugReports(ctx context.Context, arg ListBugReportsParams) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.AuthorID,
+			&i.Anonymous,
 			&i.AuthorName,
 			&i.CreatedAt,
 			&i.Description,
@@ -209,6 +262,17 @@ func (q *Queries) ListBugReports(ctx context.Context, arg ListBugReportsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAnonymousBugReport = `-- name: LockAnonymousBugReport :exec
+SELECT pg_advisory_xact_lock(
+    hashtextextended('clockwork.bug_reports.anonymous:' || $1::uuid::text, 0)
+)
+`
+
+func (q *Queries) LockAnonymousBugReport(ctx context.Context, clientReportID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockAnonymousBugReport, clientReportID)
+	return err
 }
 
 const lockBugReportAuthor = `-- name: LockBugReportAuthor :exec

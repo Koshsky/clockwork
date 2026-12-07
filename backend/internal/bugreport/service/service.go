@@ -27,6 +27,19 @@ func New(repo Repository) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, authorID int64, report dto.CreateRequest) (dto.Receipt, bool, error) {
+	return s.create(ctx, authorID, false, report)
+}
+
+func (s *Service) CreateAnonymous(ctx context.Context, report dto.CreateRequest) (dto.Receipt, bool, error) {
+	return s.create(ctx, 0, true, report)
+}
+
+func (s *Service) create(
+	ctx context.Context,
+	authorID int64,
+	anonymous bool,
+	report dto.CreateRequest,
+) (dto.Receipt, bool, error) {
 	clientID, err := normalize(&report)
 	if err != nil {
 		return dto.Receipt{}, false, err
@@ -45,6 +58,7 @@ func (s *Service) Create(ctx context.Context, authorID int64, report dto.CreateR
 
 	id, created, err := s.repo.Store(ctx, domain.Submission{
 		AuthorID:       authorID,
+		Anonymous:      anonymous,
 		ClientReportID: clientID,
 		Hash:           sha256.Sum256(canonical),
 		Description:    report.Description,
@@ -88,6 +102,7 @@ func (s *Service) Get(ctx context.Context, id int64) (dto.ReportDetail, error) {
 func summary(report domain.Report) dto.ReportSummary {
 	return dto.ReportSummary{
 		Receipt:     receipt(report.ID),
+		Anonymous:   report.Anonymous,
 		AuthorID:    report.AuthorID,
 		AuthorName:  strings.TrimSpace(report.AuthorName),
 		CreatedAt:   report.CreatedAt.UTC(),

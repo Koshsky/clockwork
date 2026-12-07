@@ -67,7 +67,7 @@ if (platformCapabilities.kind === 'web') {
   const stopHooks = installWebDiagnostics(app, router, window, reportWebError)
   const stopEpoch = subscribeEpoch(resetWebDiagnostics)
   const auth = useAuthStore()
-  const stopIdentity = watch(() => auth.user?.id, resetWebDiagnostics, { flush: 'sync' })
+  const stopIdentity = watch([() => auth.user?.id, () => auth.isAuthenticated], resetWebDiagnostics, { flush: 'sync' })
   let metadata: AbortController | undefined
   const stopPanel = watch(diagnosticsOpen, open => {
     metadata?.abort()

@@ -5,6 +5,7 @@ sql:
     schema:
       - "../../../migrations/V1__initial_schema.sql"
       - "../../../migrations/V16__bug_reports.sql"
+      - "../../../migrations/V17__anonymous_bug_reports.sql"
     queries: "./query"
     gen:
       go:

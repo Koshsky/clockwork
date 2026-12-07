@@ -49,6 +49,9 @@ func (r *Repository) Store(ctx context.Context, report domain.Submission) (int64
 }
 
 func storeReport(ctx context.Context, q *sqlc.Queries, report domain.Submission) (int64, bool, error) {
+	if report.Anonymous {
+		return storeAnonymousReport(ctx, q, report)
+	}
 	// All submissions by this account are serialized across backend instances.
 	// An existing receipt is checked before the quota, so safe retries still work at the limit.
 	if err := q.LockBugReportAuthor(ctx, report.AuthorID); err != nil {
@@ -60,10 +63,7 @@ func storeReport(ctx context.Context, q *sqlc.Queries, report domain.Submission)
 	})
 	switch {
 	case err == nil:
-		if !bytes.Equal(receipt.ContentHash, report.Hash[:]) {
-			return 0, false, domainerrors.Conflict("bug report submission ID has already been used")
-		}
-		return receipt.ID, false, nil
+		return matchReceipt(receipt.ID, receipt.ContentHash, report.Hash[:])
 	case !errors.Is(err, pgx.ErrNoRows):
 		return 0, false, storageError("find receipt")
 	}
@@ -95,6 +95,37 @@ func storeReport(ctx context.Context, q *sqlc.Queries, report domain.Submission)
 	return id, true, nil
 }
 
+func storeAnonymousReport(ctx context.Context, q *sqlc.Queries, report domain.Submission) (int64, bool, error) {
+	if err := q.LockAnonymousBugReport(ctx, report.ClientReportID); err != nil {
+		return 0, false, storageError("lock anonymous submission")
+	}
+	receipt, err := q.FindAnonymousBugReportReceipt(ctx, report.ClientReportID)
+	switch {
+	case err == nil:
+		return matchReceipt(receipt.ID, receipt.ContentHash, report.Hash[:])
+	case !errors.Is(err, pgx.ErrNoRows):
+		return 0, false, storageError("find anonymous receipt")
+	}
+	id, err := q.InsertAnonymousBugReport(ctx, sqlc.InsertAnonymousBugReportParams{
+		ClientReportID: report.ClientReportID,
+		ContentHash:    report.Hash[:],
+		Description:    report.Description,
+		Steps:          report.Steps,
+		Diagnostics:    report.Diagnostics,
+	})
+	if err != nil {
+		return 0, false, storageError("insert anonymous report")
+	}
+	return id, true, nil
+}
+
+func matchReceipt(id int64, storedHash, requestHash []byte) (int64, bool, error) {
+	if !bytes.Equal(storedHash, requestHash) {
+		return 0, false, domainerrors.Conflict("bug report submission ID has already been used")
+	}
+	return id, false, nil
+}
+
 func (r *Repository) List(ctx context.Context, limit, offset int) ([]domain.Report, int64, error) {
 	// The rows and count reflect the same snapshot even during retention or submission.
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -119,6 +150,7 @@ func (r *Repository) List(ctx context.Context, limit, offset int) ([]domain.Repo
 		out = append(out, domain.Report{
 			ID:          row.ID,
 			AuthorID:    authorID(row.AuthorID),
+			Anonymous:   row.Anonymous,
 			AuthorName:  row.AuthorName,
 			CreatedAt:   row.CreatedAt,
 			Description: row.Description,
@@ -138,6 +170,7 @@ func (r *Repository) Get(ctx context.Context, id int64) (domain.Report, error) {
 	return domain.Report{
 		ID:          row.ID,
 		AuthorID:    authorID(row.AuthorID),
+		Anonymous:   row.Anonymous,
 		AuthorName:  row.AuthorName,
 		CreatedAt:   row.CreatedAt,
 		Description: row.Description,

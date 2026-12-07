@@ -2,7 +2,7 @@
 
 const { bounded } = require('./protocol.cjs')
 const CHANNEL = 'erp:session', EVENT = 'erp:session-state'
-const BUG_REPORT_OPERATIONS = new Set(['POST /bug-reports', 'GET /bug-reports', 'GET /bug-reports/{id}'])
+const BUG_REPORT_OPERATIONS = new Set(['POST /bug-reports', 'POST /bug-reports/anonymous', 'GET /bug-reports', 'GET /bug-reports/{id}'])
 const shapes = {
   status: [], selectServer: ['server'], login: ['username', 'password', 'server'], refresh: [], logout: [], enterOffline: ['username'], probe: [],
   ack: ['revision'], api: ['operation', 'contextId', 'requestId', 'path', 'query', 'body', 'key', 'locale', 'viewUser', 'tempId', 'preconditions', 'snapshotOnly'], cancel: ['requestId'],

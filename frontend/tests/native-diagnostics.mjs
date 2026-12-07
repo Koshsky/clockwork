@@ -31,10 +31,11 @@ try {
     document.addEventListener('securitypolicyviolation', event => void window.diagnosticCspViolation(event.effectiveDirective))
   })
   page.on('pageerror', error => errors.push(error.message))
+  await app.evaluate((_, api) => globalThis.sessionFixture.selectServer(api), base + '/api/v1')
   await page.goto(base + '/login')
   await expect(page.getByRole('button', { name: 'Diagnostics', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Report a bug', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Report a bug' })).toContainText('Sign in to send a bug report.')
+  await expect(page.getByRole('dialog', { name: 'Report a bug' }).locator('textarea')).toHaveCount(2)
   await page.keyboard.press('Escape')
   await app.evaluate(() => {
     globalThis.diagnosticJournalFixture.record('main', 'diagnostic', { response: { status: 403, data: { error: { code: 'FORBIDDEN', message: 'private-canary' } } }, config: { headers: { Authorization: 'private-canary' } } }, {}, 'failed')

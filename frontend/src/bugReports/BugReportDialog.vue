@@ -4,13 +4,17 @@ import { AppIcon } from '@/components/common/AppIcon'
 import { ModalForm } from '@/components/common/ModalForm'
 import { t } from '@/i18n'
 import {
-  MAX_REPORT_DESCRIPTION, MAX_REPORT_STEPS, bugReportError,
+  MAX_REPORT_DESCRIPTION, MAX_REPORT_STEPS, bugReportError, bugReportMode,
   prepareBugReport, sendBugReport, type BugReportInput, type BugReportSnapshot,
 } from '@/store/data/bugReports'
 import { platformCapabilities } from '@/platform/context'
 import { useBugReportContext } from './useBugReportContext'
 
-const currentContext = useBugReportContext()
+const currentContext = useBugReportContext(true)
+const anonymous = computed(() => {
+  const context = currentContext()
+  return context ? bugReportMode(context) === 'anonymous' : false
+})
 const open = ref(false)
 const busy = ref(false)
 const description = ref('')
@@ -127,7 +131,7 @@ function edit() {
   <ModalForm :open="open" :title="t('bugReports.title')" max-width="540px"
     :close-disabled="busy" @close="close">
     <div v-if="!currentContext()" class="br-content">
-      <p>{{ t('bugReports.signInRequired') }}</p>
+      <p>{{ t('bugReports.serverRequired') }}</p>
     </div>
 
     <div v-else-if="number" class="br-content">
@@ -151,9 +155,9 @@ function edit() {
       <details class="br-diagnostics">
         <summary>{{ t('bugReports.attachment') }}</summary>
         <ul>
-          <li>{{ t('bugReports.attachmentAccount') }}</li>
+          <li>{{ t(anonymous ? 'bugReports.attachmentAnonymous' : 'bugReports.attachmentAccount') }}</li>
           <li>{{ t(platformCapabilities.kind === 'desktop' ? 'bugReports.attachmentDesktop' : 'bugReports.attachmentWeb') }}</li>
-          <li>{{ t('bugReports.attachmentEvents') }}</li>
+          <li>{{ t(anonymous ? 'bugReports.attachmentGuestEvents' : 'bugReports.attachmentEvents') }}</li>
         </ul>
       </details>
       <p v-if="tooLong" class="br-error" role="alert">

@@ -10,6 +10,7 @@ vi.mock('@/store/data/bugReports', () => ({
   MAX_REPORT_DESCRIPTION: 2000, MAX_REPORT_STEPS: 4000,
   prepareBugReport: service.prepare, sendBugReport: service.send,
   bugReportError: (error: unknown) => error,
+  bugReportMode: (key: string) => key.startsWith('anonymous:') ? 'anonymous' : 'authenticated',
 }))
 vi.mock('@/platform/context', () => ({ platformCapabilities: { kind: 'web' } }))
 const context = ref<string | null>('author:epoch1')
@@ -58,25 +59,27 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-it('keeps the same launcher when signing in and only offers submission with a session', async () => {
-  context.value = null
+it('lets guests explicitly submit the same form without attaching an account', async () => {
+  context.value = 'anonymous:epoch1'
   await nextTick()
   const launcher = trigger()
   launcher.click()
   await nextTick()
 
-  expect(dialog()?.textContent).toContain(t('bugReports.signInRequired'))
-  expect(dialog()?.querySelector('form')).toBeNull()
+  expect(dialog()?.textContent).toContain(t('bugReports.attachmentAnonymous'))
+  expect(dialog()?.textContent).not.toContain(t('bugReports.attachmentAccount'))
+  expect(fields().map(field => field.value)).toEqual(['', ''])
   expect(service.prepare).not.toHaveBeenCalled()
   expect(service.send).not.toHaveBeenCalled()
 
-  context.value = 'author:epoch2'
+  await fill()
+  service.send.mockResolvedValueOnce({ id: 8, number: 'CW-8' })
+  await submit()
   await nextTick()
+  expect(service.prepare).toHaveBeenCalledExactlyOnceWith('anonymous:epoch1')
+  expect(service.send.mock.calls[0]?.[0]).toBe('anonymous:epoch1')
+  expect(dialog()?.textContent).toContain(t('bugReports.receipt', { number: 'CW-8' }))
   expect(trigger()).toBe(launcher)
-  expect(dialog()).toBeNull()
-  launcher.click()
-  await nextTick()
-  expect(fields()).toHaveLength(2)
 })
 
 it('only sends on explicit submission with both fields, coalesces repeats, and retries the frozen report', async () => {
@@ -114,12 +117,18 @@ it('only sends on explicit submission with both fields, coalesces repeats, and r
   expect(dialog()?.textContent).toContain(t('bugReports.receipt', { number: 'CW-8' }))
 })
 
-it('clears a draft and ignores a pending receipt when the account context changes', async () => {
+it.each([
+  ['anonymous:epoch1', 'authenticated:author:epoch2'],
+  ['authenticated:author:epoch1', 'anonymous:epoch2'],
+  ['authenticated:author:epoch1', 'authenticated:other:epoch2'],
+])('clears the draft and ignores a receipt when %s changes to %s', async (before, after) => {
+  context.value = before
+  await nextTick()
   let finish!: (value: { id: number; number: string }) => void
   service.send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   await fill()
   await submit()
-  context.value = 'different author:epoch2'
+  context.value = after
   finish({ id: 8, number: 'CW-8' })
   await nextTick()
 

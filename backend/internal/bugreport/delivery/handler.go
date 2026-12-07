@@ -35,13 +35,16 @@ func NewHandler(logger *slog.Logger, svc *service.Service, mw *rbac.Middleware) 
 }
 
 func (h *Handler) RegisterRoutes(r *gin.RouterGroup) {
-	reports := r.Group("/bug-reports", func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
-		c.Next()
-	})
+	reports := r.Group("/bug-reports", NoStore)
 	reports.POST("", h.Create)
 	reports.GET("", h.rbac.Check("bugreport.view"), h.List)
 	reports.GET("/:id", h.rbac.Check("bugreport.view"), h.Get)
+}
+
+// NoStore prevents clients and intermediaries from caching report submissions and reads.
+func NoStore(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Next()
 }
 
 // Create records a report from the authenticated user.
@@ -71,16 +74,48 @@ func (h *Handler) Create(c *gin.Context) {
 		response.Unauthorized(c, domainerrors.CodeUnauthorized, "authentication required")
 		return
 	}
+	h.submit(c, func(body dto.CreateRequest) (dto.Receipt, bool, error) {
+		return h.service.Create(ctx, authorID, body)
+	})
+}
+
+// CreateAnonymous records a report without assigning an authenticated author.
+//
+//	@Summary		Submit a bug report anonymously
+//	@Description	Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+//	@ID				createAnonymousBugReport
+//	@Tags			Bug reports
+//	@Accept			json
+//	@Produce		json
+//	@Param			report	body		dto.CreateRequest	true	"Bug report"
+//	@Success		200		{object}	response.SuccessResponse{data=dto.Receipt,error=nil}
+//	@Success		201		{object}	response.SuccessResponse{data=dto.Receipt,error=nil}
+//	@Failure		400		{object}	response.ErrorResponse{data=nil}
+//	@Failure		403		{object}	response.ErrorResponse{data=nil}
+//	@Failure		409		{object}	response.ErrorResponse{data=nil}
+//	@Failure		413		{object}	response.ErrorResponse{data=nil}
+//	@Failure		429		{object}	response.ErrorResponse{data=nil}
+//	@Failure		500		{object}	response.ErrorResponse{data=nil}
+//	@Failure		503		{object}	response.ErrorResponse{data=nil}
+//	@Router			/bug-reports/anonymous [post]
+func (h *Handler) CreateAnonymous(c *gin.Context) {
+	h.submit(c, func(body dto.CreateRequest) (dto.Receipt, bool, error) {
+		return h.service.CreateAnonymous(c.Request.Context(), body)
+	})
+}
+
+func (h *Handler) submit(c *gin.Context, store func(dto.CreateRequest) (dto.Receipt, bool, error)) {
 	body, err := decodeReport(c)
 	if err != nil {
 		h.submissionError(c, err)
 		return
 	}
-	receipt, created, err := h.service.Create(ctx, authorID, body)
+	receipt, created, err := store(body)
 	if err != nil {
 		h.submissionError(c, err)
 		return
 	}
+	ctx := c.Request.Context()
 	if created {
 		h.logReceipt(ctx, diagnostics.Accepted, receipt.ID)
 		response.Created(c, receipt)

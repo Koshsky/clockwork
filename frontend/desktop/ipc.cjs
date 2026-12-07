@@ -14,7 +14,9 @@ function createDesktopIpc({ ipcMain, service, origin, session, queue, diagnostic
     return isApplicationDocument(event.senderFrame.url, origin) ? window : null
   }
   const diagnosticIpc = diagnostics ? require('./diagnostics-ipc.cjs').createDiagnosticsIpc({ ipcMain, trusted, session, service, ...diagnostics }) : null
-  const bugReportsIpc = session && diagnostics ? require('./bug-reports.cjs').createBugReportsIpc({ ipcMain, trusted, session, journal: diagnostics.journal }) : null
+  const bugReportsIpc = session && diagnostics
+    ? require('./bug-reports.cjs').createBugReportsIpc({ ipcMain, trusted, session, journal: diagnostics.journal, version: diagnostics.version })
+    : null
   const send = window => {
     if (!window.subscription || window.awaiting != null || window.contents.isDestroyed()) return
     const state = service.status()

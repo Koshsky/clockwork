@@ -556,6 +556,7 @@ export interface DtoReorderTaskRequest {
     'process_id'?: number;
 }
 export interface DtoReportDetail {
+    'anonymous'?: boolean;
     'author_id'?: number;
     'author_name'?: string;
     'created_at': string;
@@ -566,6 +567,7 @@ export interface DtoReportDetail {
     'steps': string;
 }
 export interface DtoReportSummary {
+    'anonymous'?: boolean;
     'author_id'?: number;
     'author_name'?: string;
     'created_at': string;
@@ -2232,6 +2234,41 @@ export class AutoCreateApi extends BaseAPI {
 export const BugReportsApiAxiosParamCreator = function (configuration?: Configuration) {
     return {
         /**
+         * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+         * @summary Submit a bug report anonymously
+         * @param {DtoCreateRequest} report Bug report
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createAnonymousBugReport: async (report: DtoCreateRequest, options: RawAxiosRequestConfig = {}): Promise<RequestArgs> => {
+            // verify required parameter 'report' is not null or undefined
+            assertParamExists('createAnonymousBugReport', 'report', report)
+            const localVarPath = `/bug-reports/anonymous`;
+            // use dummy base URL string because the URL constructor only accepts absolute URLs.
+            const localVarUrlObj = new URL(localVarPath, DUMMY_BASE_URL);
+            let baseOptions;
+            if (configuration) {
+                baseOptions = configuration.baseOptions;
+            }
+
+            const localVarRequestOptions = { method: 'POST', ...baseOptions, ...options};
+            const localVarHeaderParameter = {} as any;
+            const localVarQueryParameter = {} as any;
+
+            localVarHeaderParameter['Content-Type'] = 'application/json';
+            localVarHeaderParameter['Accept'] = 'application/json';
+
+            setSearchParams(localVarUrlObj, localVarQueryParameter);
+            let headersFromBaseOptions = baseOptions && baseOptions.headers ? baseOptions.headers : {};
+            localVarRequestOptions.headers = {...localVarHeaderParameter, ...headersFromBaseOptions, ...options.headers};
+            localVarRequestOptions.data = serializeDataIfNeeded(report, localVarRequestOptions, configuration)
+
+            return {
+                url: toPathString(localVarUrlObj),
+                options: localVarRequestOptions,
+            };
+        },
+        /**
          * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
          * @summary Submit a bug report
          * @param {DtoCreateRequest} report Bug report
@@ -2359,6 +2396,19 @@ export const BugReportsApiFp = function(configuration?: Configuration) {
     const localVarAxiosParamCreator = BugReportsApiAxiosParamCreator(configuration)
     return {
         /**
+         * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+         * @summary Submit a bug report anonymously
+         * @param {DtoCreateRequest} report Bug report
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        async createAnonymousBugReport(report: DtoCreateRequest, options?: RawAxiosRequestConfig): Promise<(axios?: AxiosInstance, basePath?: string) => AxiosPromise<CreateBugReport200Response>> {
+            const localVarAxiosArgs = await localVarAxiosParamCreator.createAnonymousBugReport(report, options);
+            const localVarOperationServerIndex = configuration?.serverIndex ?? 0;
+            const localVarOperationServerBasePath = operationServerMap['BugReportsApi.createAnonymousBugReport']?.[localVarOperationServerIndex]?.url;
+            return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
+        },
+        /**
          * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
          * @summary Submit a bug report
          * @param {DtoCreateRequest} report Bug report
@@ -2408,6 +2458,16 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
     const localVarFp = BugReportsApiFp(configuration)
     return {
         /**
+         * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+         * @summary Submit a bug report anonymously
+         * @param {DtoCreateRequest} report Bug report
+         * @param {*} [options] Override http request option.
+         * @throws {RequiredError}
+         */
+        createAnonymousBugReport(report: DtoCreateRequest, options?: RawAxiosRequestConfig): AxiosPromise<CreateBugReport200Response> {
+            return localVarFp.createAnonymousBugReport(report, options).then((request) => request(axios, basePath));
+        },
+        /**
          * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
          * @summary Submit a bug report
          * @param {DtoCreateRequest} report Bug report
@@ -2445,6 +2505,17 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
  * BugReportsApi - object-oriented interface
  */
 export class BugReportsApi extends BaseAPI {
+    /**
+     * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+     * @summary Submit a bug report anonymously
+     * @param {DtoCreateRequest} report Bug report
+     * @param {*} [options] Override http request option.
+     * @throws {RequiredError}
+     */
+    public createAnonymousBugReport(report: DtoCreateRequest, options?: RawAxiosRequestConfig) {
+        return BugReportsApiFp(this.configuration).createAnonymousBugReport(report, options).then((request) => request(this.axios, this.basePath));
+    }
+
     /**
      * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
      * @summary Submit a bug report

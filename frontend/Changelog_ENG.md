@@ -10,7 +10,7 @@ The web app and the desktop wrapper are versioned together.
 
 ### Added
 
-- The square bug icon is visible before and after sign-in. Signed-in users can submit reproduction steps and diagnostics.
+- The bug icon opens a report with reproduction steps and diagnostics, including anonymous submission before sign-in.
 
 - Support staff can read submitted bug reports in the web interface.
 
