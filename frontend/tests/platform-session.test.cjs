@@ -189,6 +189,58 @@ test('401 API response rotates once and retries with the same mutation id',async
   assert.equal((await f.service.api('window',{...api(f.service,'POST /project'),body:{name:'Project'},key:'operation-key'})).status,200)
   const writes=f.calls.filter(c=>c.url.endsWith('/project'));assert.equal(writes.length,2);assert.ok(writes.every(c=>c.headers['Idempotency-Key']==='operation-key'))
 })
+
+for (const trigger of ['expiry', '401']) {
+  test(`a private request guard is checked after renewal triggered by ${trigger}`, { timeout: 5000 }, async () => {
+    const renewing = defer(), refreshed = defer()
+    let now = Date.now(), stayedOnline = true
+    const f = fixture({ now: () => now, fetch: async url => {
+      if (url.endsWith('/auth/refresh')) {
+        renewing.resolve()
+        return refreshed.promise
+      }
+      if (url.endsWith('/project')) return reply({}, 401)
+      return reply(success())
+    } })
+    const initial = await f.login()
+    const unsubscribe = f.service.subscribe(state => { if (state.mode !== 'online') stayedOnline = false })
+    try {
+      if (trigger === 'expiry') now = initial.expiresAt + 1
+      // Exercise the same private guard before the report operation enters the route manifest.
+      const request = { ...api(f.service, 'POST /project'), body: { name: 'Guarded write' } }
+      const rejected = assert.rejects(f.service.api('window', request, {
+        bypassQueue: true, isCurrent: () => stayedOnline, abortOnDetach: true,
+      }), { message: 'SESSION_CONTEXT_CHANGED' })
+      await renewing.promise
+      f.service.enterOffline('user7')
+      refreshed.resolve(reply(success(7, 'refreshed')))
+      await rejected
+      assert.equal(f.service.status().mode, 'online')
+      assert.equal(f.calls.filter(call => call.url.endsWith('/project')).length, trigger === '401' ? 1 : 0)
+    } finally {
+      unsubscribe()
+      f.service.stop()
+    }
+  })
+}
+
+test('anonymous reports use the selected server and forbid cookies and redirects', async () => {
+  const f = fixture({ fetch: async () => reply({ data: { id: 1, number: 'CW-1' } }, 201) })
+  const state = await f.service.selectServer('https://erp.example')
+  const request = { server: state.server, contextId: state.contextId, locale: 'en', body: { description: 'Report' } }
+  const result = await f.service.sendAnonymousReport('window', request, () => true)
+  assert.equal(result.status, 201)
+  assert.equal(f.calls[0].url, 'https://erp.example/api/v1/bug-reports/anonymous')
+  assert.equal(f.calls[0].method, 'POST')
+  assert.equal(f.calls[0].credentials, 'omit')
+  assert.equal(f.calls[0].redirect, 'error')
+  assert.deepEqual(f.calls[0].headers, { 'Content-Type': 'application/json', 'Accept-Language': 'en' })
+  await assert.rejects(f.service.sendAnonymousReport('window', {
+    ...request, server: 'https://other.example/api/v1',
+  }, () => true), { message: 'SESSION_CONTEXT_CHANGED' })
+  assert.equal(f.calls.length, 1)
+})
+
 test('renderer closure aborts its reads but preserves accepted writes',async()=>{
   const waits=[],f=fixture({fetch:async(url,init)=>{
     if(url.endsWith('/project')) {const wait=defer();waits.push({wait,init});return wait.promise}return reply(success())
