@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Access control includes a separate permission for viewing bug reports.
 
+- The API accepts signed-in and anonymous bug reports with bounded diagnostics.
+
 ## [1.7.0] - 2026-12-07
 
 ### Added

@@ -18,6 +18,7 @@ import (
 
 	"github.com/Koshsky/erp-backend/internal/audit"
 	authzService "github.com/Koshsky/erp-backend/internal/authz/service"
+	bugreportService "github.com/Koshsky/erp-backend/internal/bugreport/service"
 	"github.com/Koshsky/erp-backend/internal/config"
 	"github.com/Koshsky/erp-backend/internal/diagnostics"
 	idempotencypkg "github.com/Koshsky/erp-backend/internal/idempotency"
@@ -60,6 +61,7 @@ type App struct {
 	tracer      *tracingpkg.Tracer
 	idemMw      *idempotencypkg.Middleware
 	auditMw     *audit.Middleware
+	retention   *bugreportService.Retention
 	policyStore *authzService.PolicyStore
 	userSvc     *userservice.UserService
 	modules     []Module
@@ -77,6 +79,7 @@ func New(
 	tracer *tracingpkg.Tracer,
 	idemMw *idempotencypkg.Middleware,
 	auditMw *audit.Middleware,
+	bugRetention *bugreportService.Retention,
 	policyStore *authzService.PolicyStore,
 	userSvc *userservice.UserService,
 	redisClient *redis.Client,
@@ -105,6 +108,7 @@ func New(
 		tracer:      tracer,
 		idemMw:      idemMw,
 		auditMw:     auditMw,
+		retention:   bugRetention,
 		policyStore: policyStore,
 		userSvc:     userSvc,
 		modules:     modules,
@@ -217,6 +221,9 @@ func (a *App) Start() error {
 	}
 	// Bind diagnostics only after the business API owns its port.
 	a.startMetrics()
+	if a.retention != nil {
+		a.retention.Start()
+	}
 	a.logger.Info("HTTP server ready", "port", srvCfg.Port)
 	return nil
 }
@@ -273,6 +280,9 @@ func (a *App) Stop(ctx context.Context) error {
 	}
 	if a.auditMw != nil {
 		a.auditMw.Stop(ctx)
+	}
+	if a.retention != nil {
+		a.retention.Stop(ctx)
 	}
 	if a.pool != nil {
 		a.pool.Close()
