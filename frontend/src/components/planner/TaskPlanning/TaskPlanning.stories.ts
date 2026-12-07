@@ -193,6 +193,15 @@ export const WeeklyResourceBreakdown: Story = {
       await waitFor(() => expect(dialog).toBeVisible())
       return dialog
     }
+    const expandProject = async (container: HTMLElement) => {
+      const groups = container.querySelectorAll('details')
+      expect(groups).toHaveLength(1)
+      expect(groups[0]).not.toHaveAttribute('open')
+      const summary = groups[0].querySelector('summary')!
+      expect(summary).toHaveTextContent('КО_505')
+      await userEvent.click(summary)
+      expect(groups[0]).toHaveAttribute('open')
+    }
     const engineers = await resourceCell(8)
     const installers = await resourceCell(9)
 
@@ -212,7 +221,11 @@ export const WeeklyResourceBreakdown: Story = {
       expect(days).toHaveLength(7)
       expect(days[0].querySelector('time')).toHaveAttribute('datetime', '2026-11-09')
       expect(days[0]).toHaveTextContent(t('ui.resource.daily', { used: 3, available: 4 }))
-      expect(within(days[0]).getAllByRole('heading', { name: /^КО_505$/ })).toHaveLength(1)
+      const close = within(details).getByRole('button', { name: t('common.close') })
+      expect(close).toHaveFocus()
+      close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+      expect(days[0].querySelector('summary')).toHaveFocus()
+      await expandProject(days[0])
       const task = within(days[0]).getByRole('button', { name: /^Install$/ })
       expect(task).toBeVisible()
       expect(task.closest('li')).toHaveTextContent('2')
@@ -231,7 +244,9 @@ export const WeeklyResourceBreakdown: Story = {
       expect(engineers).toHaveFocus()
 
       await userEvent.click(installers)
-      const details = within(await panel('Installers'))
+      const dialog = await panel('Installers')
+      await expandProject(dialog)
+      const details = within(dialog)
       expect(details.getByRole('button', { name: 'Assemble' })).toBeVisible()
       expect(details.getByText(t('ui.resource.deficit', { count: 2 }))).toBeVisible()
       expect(engineers).toHaveAttribute('aria-pressed', 'false')
@@ -243,7 +258,9 @@ export const WeeklyResourceBreakdown: Story = {
 
     await step('open a contributing task from the panel', async () => {
       await userEvent.click(engineers)
-      const details = within(await panel('Engineers'))
+      const dialog = await panel('Engineers')
+      await expandProject(dialog)
+      const details = within(dialog)
       await userEvent.click(details.getByRole('button', { name: /^Install$/ }))
       expect(openContributor).toHaveBeenCalledWith(73)
       await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument())

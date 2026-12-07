@@ -290,15 +290,15 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
             </strong>
           </div>
           <p v-if="!row.groups.size" class="resource-empty">{{ translate('ui.resource.noAssignments') }}</p>
-          <div v-for="[project, tasks] in row.groups" :key="project" class="resource-project">
-            <h5 class="resource-project-title">{{ project || translate('ui.resource.noProject') }}</h5>
+          <details v-for="[project, tasks] in row.groups" :key="project" class="resource-project">
+            <summary class="resource-project-title">{{ project || translate('ui.resource.noProject') }}</summary>
             <ul class="resource-tasks">
               <li v-for="task in tasks" :key="task.id" class="resource-task">
                 <button type="button" class="resource-task-link" @click="openContributor(task.id)">{{ task.title }}</button>
                 <strong class="resource-quantity">{{ numberFormat.format(task.quantity) }}</strong>
               </li>
             </ul>
-          </div>
+          </details>
         </section>
       </div>
     </SidePanel>
@@ -339,12 +339,20 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
   margin-top: var(--ui-space-md);
 }
 .resource-project-title {
-  margin: 0;
   padding: var(--ui-space-sm);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-surface-2);
   overflow-wrap: anywhere;
   font-size: calc(var(--ui-font-scale, 1) * var(--ui-text-base));
+  font-weight: 700;
+  cursor: pointer;
+}
+.resource-project-title:hover {
+  background: var(--ui-surface-3);
+}
+.resource-project-title:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
 }
 .resource-tasks {
   list-style: none;
