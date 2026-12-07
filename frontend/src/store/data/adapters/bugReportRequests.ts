@@ -1,16 +1,30 @@
 import axios from 'axios'
-import { BugReportsApi, Configuration } from '@/api'
+import { ApplicationApi, BugReportsApi, Configuration } from '@/api'
 import { API_PREFIX, getApiUrl } from '@/config'
 import { currentLocale } from '@/i18n'
 import { httpConfiguration } from './httpConfiguration'
 import type { BugReportDetail, BugReportPage, BugReportReceipt, BugReportRequest, BugReportSummary } from '@/bugReports/types'
 
 // The fetch adapter maps withCredentials=false to credentials:'omit', even for
-// same-origin requests. A separate instance also keeps this POST out of auth retry.
+// same-origin requests. A separate instance also keeps public requests out of auth retry.
 const anonymousTransport = axios.create({
   adapter: 'fetch', withCredentials: false, withXSRFToken: false, timeout: 10000,
   fetchOptions: { redirect: 'error' }, headers: { Authorization: false, Cookie: false },
 })
+
+function publicReportConfiguration(): Configuration {
+  const api = new URL(getApiUrl() ?? API_PREFIX, window.location.origin)
+  if (api.origin !== window.location.origin || api.username || api.password || api.search || api.hash) {
+    throw Object.assign(new Error('BUG_REPORT_UNAVAILABLE'), { code: 'BUG_REPORT_UNAVAILABLE', status: 404 })
+  }
+  return new Configuration({ basePath: api.origin + api.pathname })
+}
+
+export async function readBugReportBackendVersion(signal: AbortSignal): Promise<string | undefined> {
+  const client = new ApplicationApi(publicReportConfiguration(), undefined, anonymousTransport)
+  const { data } = await client.aboutGet({ signal, timeout: 2000, headers: { 'Accept-Language': currentLocale() } })
+  return data.data?.version
+}
 
 function receipt(data: { id?: number; number?: string } | undefined): BugReportReceipt {
   if (!data?.id || !Number.isSafeInteger(data.id) || data.id < 1 || data.number !== `CW-${data.id}`) {
@@ -33,11 +47,7 @@ export async function postBugReport(request: BugReportRequest, signal: AbortSign
 }
 
 export async function postAnonymousBugReport(request: BugReportRequest, signal: AbortSignal) {
-  const api = new URL(getApiUrl() ?? API_PREFIX, window.location.origin)
-  if (api.origin !== window.location.origin || api.username || api.password || api.search || api.hash) {
-    throw Object.assign(new Error('BUG_REPORT_UNAVAILABLE'), { code: 'BUG_REPORT_UNAVAILABLE', status: 404 })
-  }
-  const client = new BugReportsApi(new Configuration({ basePath: api.origin + api.pathname }), undefined, anonymousTransport)
+  const client = new BugReportsApi(publicReportConfiguration(), undefined, anonymousTransport)
   const response = await client.createAnonymousBugReport(request, {
     signal, headers: { 'Accept-Language': currentLocale() },
   })

@@ -32,6 +32,7 @@ try {
   const permissions = ['project', 'process', 'task', 'resource', 'assignment', 'milestone', 'worker', 'user'].flatMap(resource => ['view', 'create', 'update', 'delete'].map(action => ({ resource, action, scope: 'all' })))
   const requests = [], foreign = [], violations = [], errors = []
   const anonymousSubmissions = []
+  const rejectedLogin = Promise.withResolvers()
   const anonymousPath = '/api/v1/bug-reports/anonymous'
   context.on('request', request => {
     const url = new URL(request.url())
@@ -47,7 +48,14 @@ try {
       if (anonymousSubmissions.length === 1) return route.abort('failed')
       data = { id: 42, number: 'CW-42' }
     }
-    else if (name.endsWith('/auth/login')) { authenticated = true; data = { access_token: access, user } }
+    else if (name.endsWith('/auth/login')) {
+      if (route.request().postDataJSON()?.username === 'login-canary') {
+        await rejectedLogin.promise
+        status = 401
+      } else {
+        authenticated = true; data = { access_token: access, user }
+      }
+    }
     else if (name.endsWith('/auth/refresh')) { status = authenticated ? 200 : 401; data = authenticated ? { access_token: access, user } : {} }
     else if (name.endsWith('/about')) data = { version: '1.6.0', changelog_ru: 'private-canary', changelog_en: 'private-canary' }
     else if (name.endsWith('/permissions/me')) data = permissions
@@ -87,6 +95,19 @@ try {
   await context.addCookies([{ name: 'guest-cookie-canary', value: 'absent', url: base, httpOnly: true }])
   await launcher.press('Enter')
   const bugReport = page.getByRole('dialog', { name: 'Сообщить об ошибке' })
+  await bugReport.locator('textarea').first().fill('Discard this guest draft')
+  await page.keyboard.press('Escape')
+  const loginRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/auth/login')
+  const loginButton = page.locator('.lp-btn')
+  await loginButton.click()
+  await loginRequest
+  try {
+    await launcher.press('Enter')
+    await expect(bugReport.locator('textarea').first()).toHaveValue('')
+  } finally {
+    rejectedLogin.resolve()
+  }
+  await expect(loginButton).toBeEnabled()
   const description = 'Не открывается экран входа'
   const steps = 'Открыть страницу входа'
   await bugReport.locator('textarea').nth(0).fill(description)
@@ -100,7 +121,10 @@ try {
   const { authorization, cookie, body } = anonymousSubmissions[0]
   expect(authorization).toBeUndefined()
   expect(cookie).toBeUndefined()
-  expect(body).toMatchObject({ description, steps, diagnostics: { schema: 1, platform: 'web' } })
+  expect(body.client_report_id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
+  expect(anonymousSubmissions[1].body.client_report_id).toBe(body.client_report_id)
+  expect(body).toMatchObject({ description, steps, diagnostics: { schema: 1, platform: 'web', backend_version: '1.6.0' } })
+  expect(body.diagnostics.events).toContainEqual(expect.objectContaining({ kind: 'error', status: 401 }))
   expect(JSON.stringify(body)).not.toMatch(/login-canary|private-canary|guest-cookie-canary/)
   await page.keyboard.press('Escape')
   await expect(launcher).toBeFocused()

@@ -32,13 +32,13 @@ function nativeReportContext(context: string) {
   return context.slice(context.indexOf(':') + 1)
 }
 
-export function prepareBugReport(context: string): Promise<BugReportSnapshot> {
+export function prepareBugReport(context: string, signal: AbortSignal): Promise<BugReportSnapshot> {
   const mode = bugReportMode(context)
   const journal = mode === 'anonymous' ? guestBugReportJournal : bugReportJournal
   const events = journal.snapshot(context)
   return platformCapabilities.kind === 'desktop'
     ? prepareNativeBugReport(nativeReportContext(context), events, mode)
-    : Promise.resolve({ diagnostics: prepareBrowserBugReport(events, mode) })
+    : prepareBrowserBugReport(events, mode, signal).then(diagnostics => ({ diagnostics }))
 }
 
 export function sendBugReport(context: string, snapshot: BugReportSnapshot, input: BugReportInput, signal: AbortSignal) {

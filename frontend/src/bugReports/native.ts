@@ -1,4 +1,5 @@
 import { currentLocale } from '@/i18n'
+import { API_PREFIX, getApiUrl, normalizeServerToApiUrl } from '@/config'
 import { desktopSessionState } from '@/session/desktop'
 import type { BugReportDiagnostics, BugReportEvent, BugReportMode, BugReportReceipt, BugReportRequest } from './types'
 
@@ -41,6 +42,11 @@ export class NativeBugReportError extends Error {
 export function getNativeBugReportContext(mode: BugReportMode = 'authenticated'): string | null {
   const session = desktopSessionState.value
   if (!session?.server) return null
+  const configured = getApiUrl()
+  if (configured && configured !== API_PREFIX) {
+    const server = normalizeServerToApiUrl(configured)
+    if (!server || new URL(server).origin + API_PREFIX !== session.server) return null
+  }
   const signedOut = session.mode === 'signedOut'
   if (mode === 'anonymous') return signedOut ? session.contextId : null
   return session.user && !signedOut ? session.contextId : null

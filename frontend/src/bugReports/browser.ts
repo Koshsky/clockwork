@@ -1,4 +1,5 @@
 import { guestWebDiagnostics, webDiagnostics } from '@/diagnostics/web'
+import { readBugReportBackendVersion } from '@/store/data/adapters/bugReportRequests'
 import { recentReportEvents, REPORT_EVENT_WINDOW_MS } from './journal'
 import type { BugReportDiagnostics, BugReportEvent, BugReportMode } from './types'
 
@@ -26,8 +27,21 @@ function dimension(value: number) {
   return Number.isInteger(value) && value > 0 && value <= 65535 ? value : undefined
 }
 
-export function prepareBrowserBugReport(trail: BugReportEvent[], mode: BugReportMode): BugReportDiagnostics {
-  const history = (mode === 'anonymous' ? guestWebDiagnostics : webDiagnostics).snapshot()
+export async function prepareBrowserBugReport(
+  trail: BugReportEvent[], mode: BugReportMode, signal: AbortSignal,
+): Promise<BugReportDiagnostics> {
+  signal.throwIfAborted()
+  const diagnostics = mode === 'anonymous' ? guestWebDiagnostics : webDiagnostics
+  const scope = diagnostics.contextToken()
+  if (!diagnostics.backendVersion.value) {
+    const version = await readBugReportBackendVersion(signal).catch(() => undefined)
+    signal.throwIfAborted()
+    if (diagnostics.contextToken() !== scope) {
+      throw Object.assign(new Error('BUG_REPORT_CONTEXT_CHANGED'), { code: 'BUG_REPORT_CONTEXT_CHANGED' })
+    }
+    if (version && !diagnostics.backendVersion.value) diagnostics.rememberBackendVersion(version, scope)
+  }
+  const history = diagnostics.snapshot()
   const now = Date.now()
   const errors = history.records.map<BugReportEvent>(event => ({
     at: event.last_seen,

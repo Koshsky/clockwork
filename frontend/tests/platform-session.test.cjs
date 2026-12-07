@@ -328,6 +328,39 @@ test('bug report submission preserves an old server’s plaintext route status',
   await assert.rejects(f.service.api('1:0', api(f.service)), SyntaxError)
 })
 
+for (const transition of ['logout', 'server switch', 'account switch']) {
+  test('authenticated report aborts in-flight transport after ' + transition, async t => {
+    const response = defer()
+    const f = fixture({ fetch: async (url, init) => {
+      if (url.endsWith('/auth/login')) return reply(success(JSON.parse(init.body).username === 'user8' ? 8 : 7))
+      if (url.endsWith('/bug-reports')) return response.promise
+      return reply({})
+    } })
+    t.after(() => f.service.stop())
+    const initial = await f.login()
+    const owner = '1:0'
+    const request = { ...api(f.service, 'POST /bug-reports'), body: { description: 'Old draft' } }
+    const options = { bypassQueue: true, isCurrent: () => f.service.status().contextId === initial.contextId, abortOnDetach: true }
+    const submitted = assert.rejects(f.service.api(owner, request, options), /SESSION_CONTEXT_CHANGED/)
+    const post = f.calls.find(call => call.url.endsWith('/bug-reports'))
+    assert.equal(post.signal.aborted, false)
+
+    if (transition === 'logout') await f.service.logout()
+    if (transition === 'server switch') await f.service.selectServer('https://second.example')
+    if (transition === 'account switch') await f.service.login('user8', 'password')
+    assert.notEqual(f.service.status().contextId, initial.contextId)
+    assert.equal(post.signal.aborted, true)
+    await assert.rejects(f.service.api(owner, request, options), /SESSION_CONTEXT_CHANGED/)
+
+    // The original server may already have committed before cancellation arrived.
+    response.resolve(reply({ data: { id: 3, number: 'CW-3' } }, 201))
+    await submitted
+    assert.deepEqual(f.calls.filter(call => call.url.endsWith('/bug-reports')), [post])
+    assert.equal(post.url, initial.server + '/bug-reports')
+    assert.equal(post.method, 'POST')
+  })
+}
+
 for (const wasSent of [false, true]) {
   test('detached report cannot dispatch after token renewal, even on a 401 retry: sent=' + wasSent, async t => {
     const refresh = defer()

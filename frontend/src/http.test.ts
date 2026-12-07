@@ -1,8 +1,10 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/platform/context', () => ({ platformCapabilities: { get kind() { return mocks.kind }, optionalStorage: false } }))
+import { Configuration } from '@/api'
 import { guestWebDiagnostics, resetWebDiagnostics } from './diagnostics/web'
 import { beginMutation } from './offline/mutationGuard'
+import { sessionRequests } from './store/data/adapters/sessionRequests'
 
 const mocks = vi.hoisted(() => ({ routeName: 'planner', kind: 'desktop', epoch: 'initial', put: vi.fn(), get: vi.fn(), byPath: vi.fn(), replay: vi.fn(), scheduledReplay: vi.fn(), offline: { value: false }, loggedOut: false, renew: vi.fn(), token: 'test-token', expired: false, prefix: 'u51:' }))
 vi.mock('./sessionSync', () => ({ sessionEpoch: () => mocks.epoch }))
@@ -18,6 +20,7 @@ import { setupHttp } from './http'
 import router from './router'
 
 const adapter = axios.defaults.adapter
+const baseURL = axios.defaults.baseURL
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.kind = 'desktop'; mocks.epoch = 'initial'; mocks.routeName = 'planner'
@@ -35,6 +38,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   axios.defaults.adapter = adapter
+  axios.defaults.baseURL = baseURL
   axios.interceptors.request.clear()
   axios.interceptors.response.clear()
 })
@@ -235,22 +239,41 @@ it.each(['web', 'desktop'])('does not print URL, query, credentials or body on a
   } finally { log.mockRestore(); errorLog.mockRestore() }
 })
 
-it('captures only a sanitized public login failure for guest bug reports', async () => {
+it.each([undefined, '/api/v1'])('captures only a sanitized generated login failure with Axios base %s', async axiosBase => {
   mocks.kind = 'web'
   mocks.routeName = 'login'
+  axios.defaults.baseURL = axiosBase
+  const config = new Configuration({ basePath: '/api/v1' })
+  const login = { username: 'private user', password: 'private password' }
   axios.defaults.adapter = async config => {
+    expect(config.url).toBe(axiosBase ? '/auth/login' : '/api/v1/auth/login')
     throw new AxiosError('Private message', 'ERR_BAD_REQUEST', config, undefined, {
       config, status: 401, statusText: 'Unauthorized', headers: { 'x-request-id': 'a'.repeat(32) },
       data: { error: { code: 'INVALID_CREDENTIALS', message: 'Private message' } },
     })
   }
-  await expect(axios.post('/api/v1/auth/login', { password: 'private value' })).rejects.toBeInstanceOf(AxiosError)
+  await expect(sessionRequests.login(login, config)).rejects.toBeInstanceOf(AxiosError)
   expect(guestWebDiagnostics.snapshot().records).toEqual([])
 
   mocks.token = ''
-  await expect(axios.post('/api/v1/auth/login', { password: 'another private value' })).rejects.toBeInstanceOf(AxiosError)
+  await expect(sessionRequests.login(login, config)).rejects.toBeInstanceOf(AxiosError)
   expect(guestWebDiagnostics.snapshot().records).toEqual([expect.objectContaining({
     kind: 'api', failure: 'unauthorized',
     diagnostic: { event: 'http-network', error_code: 'INVALID_CREDENTIALS', status: 401, platform: 'web' },
   })])
+})
+
+it.each(['account', 'page', 'epoch'])('discards a late guest login failure after a change of %s', async change => {
+  mocks.kind = 'web'
+  mocks.routeName = 'login'
+  mocks.token = ''
+  axios.defaults.adapter = async config => {
+    if (change === 'account') mocks.token = 'new-token'
+    if (change === 'page') mocks.routeName = 'planner'
+    if (change === 'epoch') mocks.epoch = 'new-login'
+    throw new AxiosError('Private message', 'ERR_NETWORK', config)
+  }
+  const login = { username: 'private user', password: 'private password' }
+  await expect(sessionRequests.login(login, new Configuration({ basePath: '/api/v1' }))).rejects.toBeInstanceOf(AxiosError)
+  expect(guestWebDiagnostics.snapshot().records).toEqual([])
 })

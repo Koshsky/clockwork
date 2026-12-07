@@ -81,7 +81,7 @@ async function submit() {
   errorKey.value = ''
   try {
     if (!frozen) {
-      const snapshot = await prepareBugReport(context)
+      const snapshot = await prepareBugReport(context, attempt.signal)
       if (!isCurrent()) return
       frozen = { input: { client_report_id: crypto.randomUUID(), ...draft }, snapshot }
     }

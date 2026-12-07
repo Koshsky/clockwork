@@ -42,6 +42,23 @@ function cacheKey(config: InternalAxiosRequestConfig): string {
   return userCachePrefix() + axios.getUri(config)
 }
 
+function isGuestWebLogin(): boolean {
+  return platformCapabilities.kind === 'web' && !getAccessToken() && router.currentRoute.value.name === 'login'
+}
+
+function isGuestDiagnosticRequest(config: InternalAxiosRequestConfig): boolean {
+  try {
+    const origin = globalThis.location?.origin ?? 'http://localhost'
+    const api = new URL(getApiUrl() ?? API_PREFIX, origin)
+    const request = new URL(axios.getUri(config), origin)
+    const basePath = api.pathname.replace(/\/+$/, '')
+    return api.origin === origin && request.origin === origin && (
+      (config.method === 'post' && request.pathname === `${basePath}/auth/login`) ||
+      (config.method === 'get' && request.pathname === `${basePath}/about`)
+    )
+  } catch { return false }
+}
+
 /** The single in-flight refresh for all parallel 401s */
 let refreshing: Promise<boolean> | null = null
 
@@ -87,14 +104,10 @@ export function setupHttp() {
       reads.set(config, { stamp: readStamp(), prefix: userCachePrefix(), key: cacheKey(config) })
     }
     if (desktopSession && (window.erpDesktop?.queue || config.adapter !== offlineFailFastAdapter)) config.adapter = desktopSessionAdapter
-    const token = getAccessToken()
-    if (platformCapabilities.kind === 'web' && !token && router.currentRoute.value.name === 'login') {
-      const path = config.url?.split('?')[0]
-      const base = getApiUrl() ?? API_PREFIX
-      if (path === `${base}/auth/login` || path === `${base}/about`) {
-        guestDiagnosticScopes.set(config, guestWebDiagnostics.contextToken())
-      }
+    if (isGuestWebLogin() && isGuestDiagnosticRequest(config)) {
+      guestDiagnosticScopes.set(config, guestWebDiagnostics.contextToken())
     }
+    const token = getAccessToken()
     config.headers = config.headers ?? {}
     const auth = String(config.headers['authorization'] || config.headers['Authorization'] || '')
     if (auth.startsWith('Bearer ') && !token) {
@@ -128,7 +141,7 @@ export function setupHttp() {
           const version = response.data?.data?.version
           webDiagnostics.rememberBackendVersion(version, diagnosticScopes.get(config))
           const guestScope = guestDiagnosticScopes.get(config)
-          if (guestScope) guestWebDiagnostics.rememberBackendVersion(version, guestScope)
+          if (guestScope && isGuestWebLogin()) guestWebDiagnostics.rememberBackendVersion(version, guestScope)
         } catch { /* Optional metadata cannot fail a read. */ }
       }
       const read = reads.get(config)
@@ -161,7 +174,7 @@ export function setupHttp() {
       if (read && read.prefix !== userCachePrefix()) return Promise.reject(error)
       reportWebApiError(error, diagnosticScopes.get(config))
       const guestScope = guestDiagnosticScopes.get(config)
-      if (guestScope) guestWebDiagnostics.capture('api', error, undefined, guestScope)
+      if (guestScope && isGuestWebLogin()) guestWebDiagnostics.capture('api', error, undefined, guestScope)
 
       // Server unreachable (network, timeout, abort — any request without an HTTP response):
       // serve the last saved response from the cache (same { data, error } format). Read-time

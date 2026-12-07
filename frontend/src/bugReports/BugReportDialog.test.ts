@@ -76,7 +76,7 @@ it('lets guests explicitly submit the same form without attaching an account', a
   service.send.mockResolvedValueOnce({ id: 8, number: 'CW-8' })
   await submit()
   await nextTick()
-  expect(service.prepare).toHaveBeenCalledExactlyOnceWith('anonymous:epoch1')
+  expect(service.prepare).toHaveBeenCalledExactlyOnceWith('anonymous:epoch1', expect.any(AbortSignal))
   expect(service.send.mock.calls[0]?.[0]).toBe('anonymous:epoch1')
   expect(dialog()?.textContent).toContain(t('bugReports.receipt', { number: 'CW-8' }))
   expect(trigger()).toBe(launcher)
@@ -99,6 +99,7 @@ it('only sends on explicit submission with both fields, coalesces repeats, and r
   await submit()
   expect(service.send).toHaveBeenCalledTimes(1)
   const body: BugReportInput = service.send.mock.calls[0]![2]
+  expect(body.client_report_id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
   expect(body).toMatchObject({ description: 'An error occurred.', steps: '1. Visit planner\n2. Open resource panel' })
 
   reject(new Error('sensitive raw data'))
@@ -114,6 +115,7 @@ it('only sends on explicit submission with both fields, coalesces repeats, and r
   expect(service.prepare).toHaveBeenCalledTimes(1)
   expect(service.send.mock.calls[1]?.[1]).toBe(snapshot)
   expect(service.send.mock.calls[1]?.[2]).toBe(body)
+  expect(service.send.mock.calls[1]?.[2].client_report_id).toBe(body.client_report_id)
   expect(dialog()?.textContent).toContain(t('bugReports.receipt', { number: 'CW-8' }))
 })
 
