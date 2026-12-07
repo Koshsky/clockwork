@@ -81,12 +81,12 @@ describe('first iteration scope choices', () => {
 
 describe('administration capabilities', () => {
   const cells = ADMIN_CAPABILITIES.flatMap((capability) => capability.actions.map((action) => ({ resource: capability.resource, action })))
-  it('renders seven concrete settings in a single administration card', () => {
+  it('renders eight concrete settings in a single administration card', () => {
     expect(permissionBlocks(cells)).toEqual([
       { resource: 'state', group: 'timesheet', index: 0 },
       { resource: 'administration', group: 'administration', index: 1 },
     ])
-    expect(permissionActionGroups('administration', cells)).toHaveLength(7)
+    expect(permissionActionGroups('administration', cells)).toHaveLength(8)
   })
   it.each(ADMIN_CAPABILITIES)('$key maps to its independent backend capability', (capability) => {
     const row = permissionActionGroups('administration', cells).find((row) => row.key === capability.key)

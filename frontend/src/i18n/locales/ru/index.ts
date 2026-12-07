@@ -4,6 +4,7 @@ import adminUsers from './adminUsers'
 import app from './app'
 import auth from './auth'
 import authz from './authz'
+import bugReports from './bugReports'
 import changelog from './changelog'
 import common from './common'
 import dates from './dates'
@@ -30,6 +31,7 @@ export default {
   app,
   auth,
   authz,
+  bugReports,
   changelog,
   common,
   dates,

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import BugReportDialog from '@/bugReports/BugReportDialog.vue'
+import { bugReportJournal } from '@/bugReports/journal'
+import { useBugReportContext } from '@/bugReports/useBugReportContext'
 import AppHeader from '../components/common/AppHeader/AppHeader.vue'
 import AppNavDrawer from '../components/common/AppNavDrawer/AppNavDrawer.vue'
 import { useRbacStore } from '../store'
@@ -18,6 +21,11 @@ import {
 const route = useRoute()
 const rbac = useRbacStore()
 const router = useRouter()
+const reportContext = useBugReportContext()
+
+watch([reportContext, () => route.name], ([context, name]) => {
+  bugReportJournal.record(context, 'navigation', name)
+}, { immediate: true })
 
 watch(() => rbac.permsLoaded && !pageAllowed(String(route.name), rbac.can), (denied) => {
   if (denied) void router.replace({ name: 'profile' })
@@ -87,6 +95,7 @@ onMounted(() => {
   stopDrawerDetection = installDrawerEdgeDetection()
 })
 onBeforeUnmount(() => {
+  bugReportJournal.reset(null)
   window.removeEventListener('keydown', onPrintHotkey, true)
   stopPermissionSync?.()
   stopDrawerDetection?.()
@@ -105,6 +114,7 @@ onBeforeUnmount(() => {
       @reorder-category="onReorderCategory"
       @reorder-item="onReorderItem"
     />
+    <BugReportDialog />
     <div class="ml-col">
       <AppHeader />
       <div class="ml-body">

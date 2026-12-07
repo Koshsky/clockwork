@@ -314,6 +314,7 @@ const ITEM_ICONS: Record<string, AppIconName> = {
   'system-status': 'checklist',
   'system-settings': 'key',
   profile: 'user',
+  'bug-reports': 'bug',
 }
 
 function iconFor(item: NavItem): AppIconName {

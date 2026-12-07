@@ -174,9 +174,9 @@ export const Administration: Story = {
   play: async ({ canvasElement, step }) => {
     const root = canvasElement
     const wait = () => new Promise((resolve) => setTimeout(resolve, 40))
-    await step('one shared card exposes seven concrete capabilities', async () => {
+    await step('one shared card exposes eight concrete capabilities', async () => {
       expect(root.querySelectorAll('[data-resource="administration"]')).toHaveLength(1)
-      expect(root.querySelectorAll('[data-resource="administration"] .ur-row')).toHaveLength(7)
+      expect(root.querySelectorAll('[data-resource="administration"] .ur-row')).toHaveLength(8)
       expect(root.querySelectorAll('[data-resource="state_admin"], [data-resource="rbac_config"], [data-resource="user_admin"]')).toHaveLength(0)
     })
     await step('partial account management and read-only template remain visibly mixed', async () => {
@@ -191,6 +191,7 @@ export const Administration: Story = {
       ['day-types', 'state', ['create', 'update', 'delete']],
       ['structure', 'org_structure', ['view']],
       ['audit', 'audit', ['view']],
+      ['bug_reports', 'bug_reports', ['view']],
     ] as const
     for (const [key, resource, actions] of cases) {
       await step(`${key}: change only its own actions, toggle off, then revert`, async () => {

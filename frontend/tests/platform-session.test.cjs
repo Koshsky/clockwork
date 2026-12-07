@@ -202,6 +202,66 @@ test('bounded session IPC rejects extra auth/URL/native fields and malformed req
   const result=await dispatch({status:()=>({server:'https://erp.example/api/v1'}),login:async()=>{throw new Error('Authorization: secret')}},'window',{action:'login',username:'u',password:'p',server:'https://erp.example/api/v1'})
   assert.deepEqual(result,{ok:false,error:'SESSION_UNAVAILABLE'})
 })
+
+test('ordinary renderer session IPC cannot send or read bug reports directly', () => {
+  for (const operation of ['POST /bug-reports', 'GET /bug-reports', 'GET /bug-reports/{id}']) {
+    assert.equal(valid({ action: 'api', operation, contextId: 'context', requestId: 'request' }), false)
+  }
+})
+
+test('bug report submission preserves an old server’s plaintext route status', async t => {
+  let status = 404
+  const f = fixture({ fetch: async url => {
+    if (url.endsWith('/auth/login')) return reply(success())
+    return new Response(status === 404 ? '404 page not found' : '405 method not allowed', {
+      status, headers: { 'Content-Type': 'text/plain' },
+    })
+  } })
+  t.after(() => f.service.stop())
+  await f.login()
+  for (const missing of [404, 405]) {
+    status = missing
+    const request = api(f.service, 'POST /bug-reports')
+    assert.deepEqual(await f.service.api('1:0', request, { bypassQueue: true }), { status, data: null })
+  }
+  status = 404
+  await assert.rejects(f.service.api('1:0', api(f.service)), SyntaxError)
+})
+
+for (const wasSent of [false, true]) {
+  test('detached report cannot dispatch after token renewal, even on a 401 retry: sent=' + wasSent, async t => {
+    const refresh = defer()
+    let time = Date.now()
+    const f = fixture({ now: () => time, fetch: async url => {
+      if (url.endsWith('/auth/login')) return reply(success())
+      if (url.endsWith('/auth/refresh')) return refresh.promise
+      if (url.endsWith('/bug-reports')) return reply({ error: { code: 'UNAUTHORIZED' } }, 401)
+      return reply({})
+    } })
+    t.after(() => f.service.stop())
+    await f.login()
+    if (!wasSent) time += 3601 * 1000
+    let attached = true
+    const owner = '1:0'
+    const send = f.service.api(owner, { ...api(f.service, 'POST /bug-reports'), body: { description: 'Report' } }, {
+      bypassQueue: true, isCurrent: () => attached, abortOnDetach: true,
+    })
+    await tick()
+    assert.equal(f.calls.filter(call => call.url.endsWith('/auth/refresh')).length, 1)
+    attached = false
+    f.service.detach(owner)
+    refresh.resolve(reply(success()))
+    await assert.rejects(send, /SESSION_CONTEXT_CHANGED/)
+    const dispatches = f.calls.filter(call => call.url.endsWith('/bug-reports'))
+    assert.equal(dispatches.length, wasSent ? 1 : 0)
+    if (wasSent) {
+      assert.equal(dispatches[0].url, 'https://erp.example/api/v1/bug-reports')
+      assert.equal(dispatches[0].method, 'POST')
+      assert.match(dispatches[0].headers.Authorization, /^Bearer /)
+      assert.equal(dispatches[0].headers['Idempotency-Key'], undefined)
+    }
+  })
+}
 test('login IPC refuses stale or missing server binding before sending credentials',async()=>{
   const f=fixture()
   const first=await f.service.selectServer('https://first.example')

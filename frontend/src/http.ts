@@ -24,6 +24,7 @@ const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout']
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean
+  expectedSessionEpoch?: string
 }
 
 /** Per-request opt-out from the global error notification: the caller owns the
@@ -74,7 +75,10 @@ export function setupHttp() {
   // through the normal refresh/retry path below.
   axios.interceptors.request.use((config) => {
     if (platformCapabilities.kind === 'web') {
-      epochs.set(config, sessionEpoch())
+      const epoch = sessionEpoch()
+      const expected = (config as RetryableConfig).expectedSessionEpoch
+      if (expected !== undefined && expected !== epoch) throw cancelledSession(config)
+      epochs.set(config, epoch)
       diagnosticScopes.set(config, webDiagnostics.contextToken())
     }
     if ((config.method ?? 'get').toLowerCase() === 'get') {

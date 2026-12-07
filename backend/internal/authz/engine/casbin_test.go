@@ -70,7 +70,7 @@ func TestCasbinGoldenScope(t *testing.T) { //nolint:paralleltest // общий s
 	}
 	for _, ids := range userByPreset() {
 		u := access.UserContext{ID: parseUID(t, ids[0]), Preset: ids[1]}
-		for res := access.ResourceProject; res <= access.ResourceAudit; res++ {
+		for res := access.ResourceProject; res <= access.ResourceBugReports; res++ {
 			want := engine.ScopeName(m.ScopeForUser(u, res, engine.ActionView))
 			if got := engine.ViewScopeCodeUser(u, res); got != want {
 				t.Errorf("preset %s: view scope of %v = %q, want %q", ids[1], res, got, want)
@@ -114,7 +114,7 @@ func ownerOf(res access.Resource, o access.Owners) int64 {
 	case access.ResourceMilestone, access.ResourceAssignment, access.ResourceState,
 		access.ResourceComment, access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return 0
 	}
 	return 0
@@ -129,7 +129,7 @@ func parentOf(res access.Resource, o access.Owners) int64 {
 	case access.ResourceProject, access.ResourceState, access.ResourceResource,
 		access.ResourceWorker, access.ResourceComment, access.ResourceUserCatalog,
 		access.ResourceRBACConfig, access.ResourceUserAdmin, access.ResourceStateAdmin,
-		access.ResourceOrgStructure, access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceOrgStructure, access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return 0
 	}
 	return 0

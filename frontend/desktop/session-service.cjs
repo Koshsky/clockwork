@@ -43,7 +43,9 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       // No headers (in particular Set-Cookie) cross the process boundary.
       const text = await response.text()
       if (text.length > 8 * 1024 * 1024) throw new Error('SESSION_RESPONSE_LIMIT')
-      const data = text ? JSON.parse(text) : null
+      // Older backends can answer the report route with Gin's plaintext fallback.
+      const reportRouteMissing = method === 'POST' && route === '/bug-reports' && [404, 405].includes(response.status)
+      const data = text && !reportRouteMissing ? JSON.parse(text) : null
       if (!bounded(data, 8 * 1024 * 1024)) throw new Error('SESSION_RESPONSE_LIMIT')
       try {
         if (response.status >= 400) observe({ response: { status: response.status, data: { error: { code: data?.error?.code } } } }, { request_id: response.headers?.get('X-Request-ID') }, 'observed')
@@ -176,26 +178,28 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       if (search.size) pathname += '?' + search
       if (request.key != null && (typeof request.key !== 'string' || !/^[\w:.-]{1,200}$/.test(request.key))) throw new Error('SESSION_INVALID_KEY')
       const base = server, own = epoch, controller = new AbortController(), read = route.method === 'GET'
-      requests.set(request.requestId, { owner, controller, read })
+      const current = () => own === epoch && request.contextId === contextId && (!internal.isCurrent || internal.isCurrent())
+      requests.set(request.requestId, { owner, controller, read, abortOnDetach: internal.abortOnDetach })
       try {
         if (!access || expiresAt(access) <= now()) await renew()
-        if (own !== epoch) throw new Error('SESSION_CONTEXT_CHANGED')
+        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
         if (!access) return { status: 401, data: { error: { code: 'UNAUTHORIZED' } } }
         const headers = () => ({ Authorization: `Bearer ${access}`, 'Accept-Language': request.locale === 'en' ? 'en' : 'ru', ...(request.key ? { 'Idempotency-Key': request.key } : {}), ...(request.operationId ? { 'Operation-Id': request.operationId } : {}), ...(internal.revisionProtocol ? { 'Revision-Protocol': '1' } : {}), ...(request.viewUser ? { 'X-View-User-ID': String(request.viewUser) } : {}) })
         const sent = access
         let result = await wire(base, pathname, route.method, request.body, headers(), controller.signal)
         if (result.status === 401) {
+          if (internal.isCurrent && !current()) throw new Error('SESSION_CONTEXT_CHANGED')
           if (access === sent) await renew()
-          if (own === epoch && access && access !== sent) result = await wire(base, pathname, route.method, request.body, headers(), controller.signal)
+          if (current() && access && access !== sent) result = await wire(base, pathname, route.method, request.body, headers(), controller.signal)
         }
-        if (own !== epoch || request.contextId !== contextId) throw new Error('SESSION_CONTEXT_CHANGED')
+        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
         return result
       } catch (error) {
-        if (own !== epoch || request.contextId !== contextId) throw new Error('SESSION_CONTEXT_CHANGED')
+        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
         throw error
       } finally { requests.delete(request.requestId) }
     },
-    detach(owner) { for (const request of requests.values()) if (request.owner === owner && request.read) request.controller.abort() },
+    detach(owner) { for (const request of requests.values()) if (request.owner === owner && (request.read || request.abortOnDetach)) request.controller.abort() },
     cancel(owner, id) { const request = requests.get(id); if (request?.owner === owner && request.read) request.controller.abort() },
     tick() { if (mode !== 'signedOut' && !needsLogin && expiresAt(access || '') - now() <= 120000) return renew(); return Promise.resolve(status()) },
     stop() { stopped = true; reset(); listeners.clear() },

@@ -84,6 +84,7 @@ const emit = defineEmits<{
   'request-comments': [payload: number]
   /** Click on the comments badge - open the comments panel */
   'open-comments': [payload: number]
+  'inspect-resource': []
 }>()
 
 /** Active task drag — for the live resource-load preview (written from TaskBar) */
@@ -183,6 +184,7 @@ watch(selectedResource, (resource) => {
 function inspectCell(id: number, start: Date, end: Date) {
   selection.value = { id, start, end }
   breakdownOpen.value = true
+  emit('inspect-resource')
 }
 
 const breakdown = computed(() => {

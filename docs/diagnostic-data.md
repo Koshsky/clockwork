@@ -71,10 +71,14 @@ root bodies are replaced completely: unknown content must not fail open. Ordinar
 business fields are preserved. This does not sanitize arbitrary secret text
 inside a business comment or retroactively clean already stored audit events.
 Retention and durable audit delivery require a separate decision.
+The explicit bug report submission is excluded from audit body capture. Its text
+and attached diagnostics are accessible through the bug report permission.
 
 ## Export policy
 
 There is no automatic client diagnostic upload to developers or third parties.
+The [bug report form](bug-reports.md) sends a bounded snapshot to the current
+Clockwork server after the signed-in user confirms submission.
 The existing backend trace export remains governed by `tracing.enabled` (disabled
 in the supplied production configuration). O02 does not silently enable or add
 any telemetry destination, sampling override, public endpoint or consent flag.

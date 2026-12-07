@@ -13,6 +13,7 @@ import (
 	"github.com/Koshsky/erp-backend/internal/authz"
 	authzService "github.com/Koshsky/erp-backend/internal/authz/service"
 	autocreate "github.com/Koshsky/erp-backend/internal/auto_create"
+	"github.com/Koshsky/erp-backend/internal/bugreport"
 	"github.com/Koshsky/erp-backend/internal/cache"
 	"github.com/Koshsky/erp-backend/internal/config"
 	"github.com/Koshsky/erp-backend/internal/database"
@@ -92,6 +93,7 @@ func InitializeApp(version string) (*App, error) {
 		autocreate.ProviderSet,
 		authz.ProviderSet,
 		audit.ProviderSet,
+		bugreport.ProviderSet,
 
 		ProvideModules,
 		New,

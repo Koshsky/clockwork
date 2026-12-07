@@ -342,6 +342,25 @@ definitions:
       start_date:
         type: string
     type: object
+  dto.CreateRequest:
+    properties:
+      client_report_id:
+        format: uuid
+        type: string
+      description:
+        maxLength: 2000
+        type: string
+      diagnostics:
+        $ref: '#/definitions/dto.Diagnostics'
+      steps:
+        maxLength: 4000
+        type: string
+    required:
+    - client_report_id
+    - description
+    - diagnostics
+    - steps
+    type: object
   dto.CreateResourceRequest:
     properties:
       code:
@@ -618,6 +637,88 @@ definitions:
       title:
         example: Пуско-наладочные работы
         type: string
+    type: object
+  dto.Diagnostics:
+    properties:
+      architecture:
+        maxLength: 64
+        type: string
+      backend_version:
+        maxLength: 64
+        type: string
+      browser:
+        maxLength: 64
+        type: string
+      events:
+        items:
+          $ref: '#/definitions/dto.Event'
+        type: array
+      frontend_version:
+        maxLength: 64
+        type: string
+      memory_mib:
+        maximum: 1073741824
+        minimum: 1
+        type: integer
+      os:
+        maxLength: 64
+        type: string
+      platform:
+        enum:
+        - web
+        - desktop
+        type: string
+      runtime_version:
+        maxLength: 64
+        type: string
+      schema:
+        enum:
+        - 1
+        type: integer
+      viewport_height:
+        maximum: 65535
+        minimum: 1
+        type: integer
+      viewport_width:
+        maximum: 65535
+        minimum: 1
+        type: integer
+    required:
+    - platform
+    - schema
+    type: object
+  dto.Event:
+    properties:
+      at:
+        type: integer
+      code:
+        maxLength: 64
+        type: string
+      count:
+        maximum: 1000000
+        minimum: 1
+        type: integer
+      kind:
+        enum:
+        - error
+        - navigation
+        - action
+        type: string
+      request_id:
+        maxLength: 32
+        minLength: 32
+        type: string
+      route:
+        maxLength: 64
+        type: string
+      status:
+        maximum: 599
+        minimum: 100
+        type: integer
+    required:
+    - at
+    - code
+    - kind
     type: object
   dto.ExplainResult:
     properties:
@@ -960,6 +1061,16 @@ definitions:
       start_date:
         type: string
     type: object
+  dto.Receipt:
+    properties:
+      id:
+        type: integer
+      number:
+        type: string
+    required:
+    - id
+    - number
+    type: object
   dto.RefreshRequest:
     properties:
       refresh_token:
@@ -985,6 +1096,52 @@ definitions:
       process_id:
         example: 1
         type: integer
+    type: object
+  dto.ReportDetail:
+    properties:
+      author_id:
+        type: integer
+      author_name:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      diagnostics:
+        $ref: '#/definitions/dto.Diagnostics'
+      id:
+        type: integer
+      number:
+        type: string
+      steps:
+        type: string
+    required:
+    - created_at
+    - description
+    - diagnostics
+    - id
+    - number
+    - steps
+    type: object
+  dto.ReportSummary:
+    properties:
+      author_id:
+        type: integer
+      author_name:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: integer
+      number:
+        type: string
+    required:
+    - created_at
+    - description
+    - id
+    - number
     type: object
   dto.ResetPasswordResult:
     properties:
@@ -2292,6 +2449,254 @@ paths:
       summary: Update auto-create config
       tags:
       - AutoCreate
+  /bug-reports:
+    get:
+      description: Return the newest reports first. Requires the bug_reports.view
+        permission.
+      operationId: listBugReports
+      parameters:
+      - description: Page size (default 50, maximum 500)
+        in: query
+        name: limit
+        type: integer
+      - description: Number of reports to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.SuccessResponse'
+            - properties:
+                data:
+                  allOf:
+                  - $ref: '#/definitions/response.Page'
+                  - properties:
+                      items:
+                        items:
+                          $ref: '#/definitions/dto.ReportSummary'
+                        type: array
+                    type: object
+                error:
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List bug reports
+      tags:
+      - Bug reports
+    post:
+      consumes:
+      - application/json
+      description: Save a report for the authenticated account and return its receipt.
+        Repeating the same payload and client report ID returns the existing receipt.
+      operationId: createBugReport
+      parameters:
+      - description: Bug report
+        in: body
+        name: report
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.SuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.Receipt'
+                error:
+                  type: object
+              type: object
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.SuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.Receipt'
+                error:
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "409":
+          description: Conflict
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "413":
+          description: Request Entity Too Large
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Submit a bug report
+      tags:
+      - Bug reports
+  /bug-reports/{id}:
+    get:
+      description: Return the full report including its diagnostic snapshot. Requires
+        the bug_reports.view permission.
+      operationId: getBugReport
+      parameters:
+      - description: Bug report ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.SuccessResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/dto.ReportDetail'
+                error:
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.ErrorResponse'
+            - properties:
+                data:
+                  type: object
+              type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get a bug report
+      tags:
+      - Bug reports
   /milestone:
     get:
       description: List all milestones

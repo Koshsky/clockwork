@@ -6,7 +6,8 @@ external SDK, telemetry endpoint, monitoring stack or browser offline engine.
 
 ## For users
 
-Open **Diagnostics** from the application header or the sign-in screen. The panel
+For signed-in users, the bug button opens the [bug report form](bug-reports.md).
+The sign-in screen still provides **Diagnostics** for sign-in and startup issues. The panel
 shows known frontend/backend versions, recent error categories, controlled error
 codes and available server request IDs. Preview the report, then choose **Copy
 report** if you want to share it with your administrator. Clipboard permission

@@ -37,18 +37,29 @@ type Config struct {
 	CORS       CORSConfig       `yaml:"cors"`
 	RateLimit  RateLimitConfig  `yaml:"rate_limiting"`
 	// UserRateLimit is the per authenticated user limit for protected routes.
-	UserRateLimit RateLimitConfig `yaml:"user_rate_limiting"`
-	Redis         RedisConfig     `yaml:"redis"`
-	Profiling     ProfilingConfig `yaml:"profiling"`
-	Tracing       TracingConfig   `yaml:"tracing"`
-	Metrics       MetricsConfig   `yaml:"metrics"`
-	RBAC          RBACConfig      `yaml:"rbac"`
-	Audit         AuditConfig     `yaml:"audit"`
-	Security      SecurityConfig  `yaml:"security"`
+	UserRateLimit RateLimitConfig  `yaml:"user_rate_limiting"`
+	Redis         RedisConfig      `yaml:"redis"`
+	Profiling     ProfilingConfig  `yaml:"profiling"`
+	Tracing       TracingConfig    `yaml:"tracing"`
+	Metrics       MetricsConfig    `yaml:"metrics"`
+	RBAC          RBACConfig       `yaml:"rbac"`
+	Audit         AuditConfig      `yaml:"audit"`
+	BugReports    BugReportsConfig `yaml:"bug_reports"`
+	Security      SecurityConfig   `yaml:"security"`
 	// Admin holds the bootstrap administrator credentials. The login is a code
 	// invariant ("admin", see user service); the password comes only from the
 	// ADMIN_PASSWORD environment variable.
 	Admin AdminConfig `yaml:"-"`
+}
+
+const (
+	defaultBugReportRetentionDays = 30
+	maxBugReportRetentionDays     = 3650
+)
+
+// BugReportsConfig controls how long submitted reports are kept.
+type BugReportsConfig struct {
+	RetentionDays int `yaml:"retention_days"`
 }
 
 // AdminConfig — the bootstrap administrator account (see EnsureAdmin).
@@ -229,9 +240,13 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("read config file %s: %w", path, err)
 	}
 
-	var cfg Config
+	cfg := Config{BugReports: BugReportsConfig{RetentionDays: defaultBugReportRetentionDays}}
 	if parseErr := yaml.Unmarshal(raw, &cfg); parseErr != nil {
 		return nil, fmt.Errorf("parse config file %s: %w", path, parseErr)
+	}
+
+	if cfg.BugReports.RetentionDays < 1 || cfg.BugReports.RetentionDays > maxBugReportRetentionDays {
+		return nil, fmt.Errorf("bug_reports.retention_days must be between 1 and %d", maxBugReportRetentionDays)
 	}
 
 	if envErr := applyEnv(&cfg); envErr != nil {

@@ -1,7 +1,8 @@
 # Local Electron diagnostics
 
-Open **Diagnostics** on the sign-in page or in the application header. Preparing
-and saving the report is local: it does not require a reachable backend, copy
+Use the [bug report form](bug-reports.md) while signed in. For sign-in and startup
+issues, open **Diagnostics** on the sign-in page. Preparing and saving the local
+bundle does not require a reachable backend, copy
 SQLite, refresh credentials, upload telemetry or replay queued changes. Review the
 read-only JSON preview, then choose **Save bundle** and a new destination through
 the native file chooser. Saving writes exactly that preview; an existing file is
@@ -52,9 +53,9 @@ outcome counters reset with the session/process; SQLite remains authoritative.
   A worker failure is recorded safely; the existing storage recovery flow is
   unchanged. An interrupted JSONL tail is ignored rather than exported raw.
 
-Diagnostics do not include a second outbox, remote collector or automatic
-support upload. Copying/sending a saved file to an administrator remains the
-user's explicit choice. Do not attach entire profiles or database backups instead.
+The bug report form attaches a bounded selection from the local journal and sends
+it to the current Clockwork server after confirmation. The native bundle stays on
+the device until the user shares it.
 
 ## Reproducing checks
 

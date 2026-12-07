@@ -30,6 +30,7 @@ var nodeHasOwner = map[access.Resource]bool{
 	access.ResourceOrgStructure: false,
 	access.ResourceAudit:        false,
 	access.ResourceAutoCreate:   false,
+	access.ResourceBugReports:   false,
 }
 
 //nolint:gochecknoglobals // derived applicability tables
@@ -50,6 +51,7 @@ var nodeHasParent = map[access.Resource]bool{
 	access.ResourceOrgStructure: false,
 	access.ResourceAudit:        false,
 	access.ResourceAutoCreate:   false,
+	access.ResourceBugReports:   false,
 }
 
 //nolint:gochecknoglobals // derived applicability tables
@@ -70,6 +72,7 @@ var ownerDescendants = map[access.Resource][]access.Resource{
 	access.ResourceOrgStructure: nil,
 	access.ResourceAudit:        nil,
 	access.ResourceAutoCreate:   nil,
+	access.ResourceBugReports:   nil,
 }
 
 // ResourceRequiresOwners distinguishes row-level resources from global capabilities.

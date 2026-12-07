@@ -58,6 +58,7 @@ type Metrics struct {
 	inflight     prometheus.Gauge
 	overflow     prometheus.Counter
 	acquisitions *prometheus.CounterVec
+	bugCleanup   prometheus.Histogram
 	pool         atomic.Pointer[pgxpool.Pool]
 	outcomes     atomic.Pointer[diagnostics.Outcomes]
 	audit        atomic.Pointer[auditReader]
@@ -112,6 +113,11 @@ func New(cfg config.MetricsConfig, logger *slog.Logger) (*Metrics, error) {
 			Help: "Attempts aggregated after the HTTP label budget was reached.",
 		},
 	)
+	m.bugCleanup = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "clockwork_bug_report_cleanup_duration_seconds",
+		Help:    "Duration of completed bug report retention passes.",
+		Buckets: []float64{0.01, 0.1, 0.5, 2, 5},
+	})
 	m.acquisitions = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "clockwork_db_pool_acquisitions_total",
@@ -138,6 +144,7 @@ func New(cfg config.MetricsConfig, logger *slog.Logger) (*Metrics, error) {
 		m.inflight,
 		m.overflow,
 		m.acquisitions,
+		m.bugCleanup,
 		started,
 		collectors.NewGoCollector(),
 		newPoolCollector(m.pool.Load),
@@ -148,6 +155,13 @@ func New(cfg config.MetricsConfig, logger *slog.Logger) (*Metrics, error) {
 
 // Enabled reports whether this process explicitly opted into instrumentation.
 func (m *Metrics) Enabled() bool { return m != nil && m.cfg.Enabled }
+
+// ObserveBugReportCleanup records a retention pass without per-user or per-report labels.
+func (m *Metrics) ObserveBugReportCleanup(duration time.Duration) {
+	if m.Enabled() {
+		m.bugCleanup.Observe(duration.Seconds())
+	}
+}
 
 // SetRoutes accepts only application-authored route templates during startup.
 // Unmatched URLs never become labels, even when a caller passes one by mistake.

@@ -88,7 +88,11 @@ try {
     void Promise.reject(new Error('intentional-private-canary'))
   })
   await expect.poll(() => page.evaluate(() => window.fixtureDiagnostics.webDiagnostics.snapshot().records.map(item => item.kind))).toContain('promise')
-  await page.getByRole('button', { name: 'Диагностика', exact: true }).click()
+  await page.getByRole('button', { name: 'Сообщить об ошибке', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Сообщить об ошибке' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // The legacy local collector is now exposed from the signed-out screen.
+  await page.evaluate(() => window.fixtureDiagnostics.openDiagnostics())
   const report = JSON.parse(await page.locator('#web-diagnostic-report').inputValue())
   expect(report.records.map(item => item.failure)).toEqual(expect.arrayContaining(['server_error', 'network_or_cors', 'chunk', 'promise']))
   expect(report.records.find(item => item.failure === 'server_error').diagnostic.request_id).toBe('a'.repeat(32))

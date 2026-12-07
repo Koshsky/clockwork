@@ -33,6 +33,7 @@
       "main.js",
       "diagnostics.cjs",
       "diagnostics-ipc.cjs",
+      "bug-reports.cjs",
       "storage.cjs",
       "storage-worker.cjs",
       "storage-db.cjs",

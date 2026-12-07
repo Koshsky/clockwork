@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { bugReportJournal } from '@/bugReports/journal'
+import { useBugReportContext } from '@/bugReports/useBugReportContext'
 import { usePageReadRefresh } from '@/composables/usePageReadRefresh'
 usePageReadRefresh(async () => { if (planning.taskPlanning == null) await planning.loadTaskPlanning(); else await planning.refreshTaskPlanning(true, true) })
 import { ref, onMounted, computed } from 'vue'
@@ -40,6 +42,11 @@ import type { PdfGanttGroup } from '../components/planner/PdfExport/pdfRenderer'
 import { useOwnedResources } from '@/composables/useOwnedResources'
 import { resourceHeaderRows, resourceHeaderOwners } from '@/utils/resourceAccess'
 import type { DtoDetailedProcess, DtoDetailedTask, DtoTaskDependency, DtoResource, DtoMilestone } from '@/api'
+
+const reportContext = useBugReportContext()
+function recordResourceInspection() {
+  bugReportJournal.record(reportContext(), 'action', 'planner')
+}
 
 const planning = usePlanningStore()
 const app = useAppStore()
@@ -685,6 +692,7 @@ const taskGroups = computed<PdfGanttGroup[]>(() =>
       @reorder="(p) => void planning.reorderTasks(p.processId, p.from, p.to)"
       @milestone-edit="openMilestoneEdit"
       @visible-range="onVisibleRange"
+      @inspect-resource="recordResourceInspection"
       @edit="onTaskBarEdit"
       @request-comments="(id) => planning.loadTaskComments(id, { fresh: false })"
       @open-comments="openComments"
