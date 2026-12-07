@@ -6,8 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The web app and the desktop wrapper are versioned together.
 
-Version headings follow a retrospective weekly calendar.
-
 ## [Unreleased]
 
 ### Added
@@ -22,7 +20,7 @@ Version headings follow a retrospective weekly calendar.
 
 - Technical diagnostics omit credentials, business payloads and raw error details.
 
-## [2.2.0] - 2026-12-02
+## [2.2.0] - 2026-11-17
 
 ### Added
 
@@ -32,13 +30,13 @@ Version headings follow a retrospective weekly calendar.
 
 - Resource lists clear forbidden or deleted rows, reject stale pages and preserve pagination after incomplete responses or network errors.
 
-## [2.1.0] - 2026-11-27
+## [2.1.0] - 2026-11-15
 
 ### Added
 
 - Deployment branding configures the company name, logo and primary color for web and offline Electron, with Clockwork defaults.
 
-## [2.0.0] - 2026-11-20
+## [2.0.0] - 2026-11-14
 
 ### Changed
 
@@ -170,7 +168,7 @@ Version headings follow a retrospective weekly calendar.
 
 - Weekly timelines use ISO 8601 week numbers and continuous Monday–Sunday weeks, with month boundaries positioned within weeks.
 
-## [1.5.0] - 2026-11-06
+## [1.5.0] - 2026-11-07
 
 ### Added
 
@@ -180,7 +178,7 @@ Version headings follow a retrospective weekly calendar.
 
 - The Decade scale is no longer offered in the scale menu or as the default unit (day/week only).
 
-## [1.4.0] - 2026-10-30
+## [1.4.0] - 2026-11-06
 
 ### Added
 
