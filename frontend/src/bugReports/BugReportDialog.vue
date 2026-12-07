@@ -181,16 +181,16 @@ function edit() {
   inline-size: 30px;
   block-size: 30px;
   padding: 0;
-  border: 1px solid var(--ui-border-strong);
+  border: 1px solid currentColor;
   border-right: 0;
   border-radius: 7px 0 0 7px;
-  background: var(--ui-surface);
-  color: var(--ui-accent);
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
   box-shadow: var(--ui-shadow-md);
   box-shadow: -2px 3px 9px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 42%));
   cursor: pointer;
 }
-.bug-report-trigger:hover { background: var(--ui-surface-2); }
+.bug-report-trigger:hover { background: color-mix(in srgb, var(--ui-warning-soft) 90%, var(--ui-warning)); }
 .bug-report-trigger:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 @media (any-pointer: coarse) {
   .bug-report-trigger::before {
