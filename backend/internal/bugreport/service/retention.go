@@ -93,43 +93,41 @@ func (r *Retention) cleanup(parent context.Context) {
 	defer cancel()
 	start := time.Now()
 	before := start.UTC().AddDate(0, 0, -r.days)
-	deleted, outcome := r.deleteBatches(ctx, before)
+	deleted, err := r.deleteBatches(ctx, before)
 	elapsed := time.Since(start)
 	r.metrics.ObserveBugReportCleanup(elapsed)
-	level := slog.LevelDebug
+
+	outcome, level := diagnostics.Confirmed, slog.LevelDebug
 	switch {
-	case outcome == diagnostics.Failed:
-		level = slog.LevelWarn
+	case err != nil && ctx.Err() != nil:
+		outcome = diagnostics.Canceled
+	case err != nil:
+		outcome, level = diagnostics.Failed, slog.LevelWarn
 	case deleted > 0:
 		level = slog.LevelInfo
 	}
-	r.logger.LogAttrs(
-		parent,
-		level,
-		"bug report retention pass",
-		slog.Any(
-			"outcome",
-			outcome,
-		),
+	attrs := []slog.Attr{
+		slog.Any("outcome", outcome),
 		slog.Int64("deleted_count", deleted),
 		slog.Int64("duration_ms", elapsed.Milliseconds()),
-	)
+	}
+	if outcome == diagnostics.Failed {
+		attrs = append(attrs, slog.Any("error", err))
+	}
+	r.logger.LogAttrs(parent, level, "bug report retention pass", attrs...)
 }
 
-func (r *Retention) deleteBatches(ctx context.Context, before time.Time) (int64, diagnostics.Outcome) {
+func (r *Retention) deleteBatches(ctx context.Context, before time.Time) (int64, error) {
 	var deleted int64
 	for ctx.Err() == nil {
 		n, err := r.repo.DeleteExpired(ctx, before, retentionBatchSize)
 		if err != nil {
-			if ctx.Err() != nil {
-				return deleted, diagnostics.Canceled
-			}
-			return deleted, diagnostics.Failed
+			return deleted, err
 		}
 		deleted += n
 		if n < retentionBatchSize {
-			return deleted, diagnostics.Confirmed
+			return deleted, nil
 		}
 	}
-	return deleted, diagnostics.Canceled
+	return deleted, ctx.Err()
 }

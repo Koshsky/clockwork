@@ -184,3 +184,10 @@ V16 adds report storage and the restricted support read policy.
 
 V17 adds an anonymous report flag and reserves submission IDs separately for anonymous reports.
 Existing reports keep their authenticated origin when an author account is deleted.
+
+The production deployment replaces its single backend container before the new
+backend runs embedded migrations. On installations with multiple backends, stop
+all pre-V16 processes before applying V16 or V17. An older process cannot reload
+the new support policy, and its RBAC reset would remove the policy. Before
+rolling back to a pre-V16 backend, review database restore compatibility. An
+older backend refuses to start against the newer schema.

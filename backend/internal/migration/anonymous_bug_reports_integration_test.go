@@ -1,8 +1,9 @@
-package migration //nolint:testpackage // Rehearse the V16 to V17 upgrade with existing reports.
+package migration_test
 
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"testing"
@@ -15,12 +16,13 @@ import (
 	"github.com/Koshsky/erp-backend/internal/bugreport/dto"
 	"github.com/Koshsky/erp-backend/internal/bugreport/repository"
 	"github.com/Koshsky/erp-backend/internal/bugreport/service"
+	"github.com/Koshsky/erp-backend/internal/migration"
 	apierrors "github.com/Koshsky/erp-backend/pkg/errors"
 )
 
 func TestAnonymousBugReportStorage(t *testing.T) {
 	t.Parallel()
-	pool := testPool(t, true)
+	pool := migration.RehearsalPool(t)
 	report := dto.CreateRequest{
 		ClientReportID: uuid.NewString(),
 		Description:    "Cannot sign in",
@@ -70,23 +72,14 @@ func TestAnonymousBugReportStorage(t *testing.T) {
 
 func upgradeToAnonymousReports(t *testing.T, pool *pgxpool.Pool, clientID string) int64 {
 	t.Helper()
-	runner, err := engine(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = runner.Migrate(16); err != nil {
-		t.Fatal(err)
-	}
-	if err = closeEngine(runner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(t.Context(), `
+	migration.RehearseToVersion(t, pool, 16)
+	if _, err := pool.Exec(t.Context(), `
 INSERT INTO users (id, last_name, first_name, username, password_hash) VALUES ($1,'Test','Author','reporter','unused')
 `, reportAuthorID); err != nil {
 		t.Fatal(err)
 	}
 	var id int64
-	err = pool.QueryRow(t.Context(), `
+	err := pool.QueryRow(t.Context(), `
 INSERT INTO bug_reports (author_id,client_report_id,content_hash,description,steps,diagnostics)
 VALUES ($1,$2::uuid,decode(repeat('00',32),'hex'),'Old report','Old steps','{"schema":1,"platform":"web","events":[]}')
 RETURNING id
@@ -94,10 +87,10 @@ RETURNING id
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = Run(t.Context(), pool, testLogger()); err != nil {
+	if err = migration.Run(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	state, err := Status(t.Context(), pool)
+	state, err := migration.Status(t.Context(), pool)
 	if err != nil || state.Version != 17 || state.Dirty {
 		t.Fatalf("guest report upgrade: %+v, %v", state, err)
 	}

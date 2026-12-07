@@ -4,7 +4,6 @@ package domain
 import (
 	"crypto/sha256"
 	"encoding/json"
-	"time"
 
 	"github.com/google/uuid"
 )
@@ -18,15 +17,4 @@ type Submission struct {
 	Description    string
 	Steps          string
 	Diagnostics    json.RawMessage
-}
-
-type Report struct {
-	ID          int64
-	Anonymous   bool
-	AuthorID    *int64
-	AuthorName  string
-	CreatedAt   time.Time
-	Description string
-	Steps       string
-	Diagnostics json.RawMessage
 }

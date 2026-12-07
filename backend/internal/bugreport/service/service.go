@@ -7,15 +7,19 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Koshsky/erp-backend/internal/bugreport/domain"
 	"github.com/Koshsky/erp-backend/internal/bugreport/dto"
+	"github.com/Koshsky/erp-backend/internal/bugreport/repository/sqlc"
 )
 
 type Repository interface {
 	Store(context.Context, domain.Submission) (id int64, created bool, err error)
-	List(context.Context, int, int) ([]domain.Report, int64, error)
-	Get(context.Context, int64) (domain.Report, error)
+	List(context.Context, int, int) ([]sqlc.ListBugReportsRow, int64, error)
+	Get(context.Context, int64) (sqlc.GetBugReportRow, error)
 }
 
 type Service struct {
@@ -78,7 +82,9 @@ func (s *Service) List(ctx context.Context, limit, offset int) ([]dto.ReportSumm
 	}
 	out := make([]dto.ReportSummary, 0, len(reports))
 	for _, report := range reports {
-		out = append(out, summary(report))
+		out = append(out, summary(
+			report.ID, report.Anonymous, report.AuthorID, report.AuthorName, report.CreatedAt, report.Description,
+		))
 	}
 	return out, total, nil
 }
@@ -93,20 +99,33 @@ func (s *Service) Get(ctx context.Context, id int64) (dto.ReportDetail, error) {
 		return dto.ReportDetail{}, errors.New("decode stored bug report diagnostics")
 	}
 	return dto.ReportDetail{
-		ReportSummary: summary(report),
-		Steps:         report.Steps,
-		Diagnostics:   diagnostics,
+		ReportSummary: summary(
+			report.ID, report.Anonymous, report.AuthorID, report.AuthorName, report.CreatedAt, report.Description,
+		),
+		Steps:       report.Steps,
+		Diagnostics: diagnostics,
 	}, nil
 }
 
-func summary(report domain.Report) dto.ReportSummary {
+func summary(
+	id int64,
+	anonymous bool,
+	author pgtype.Int8,
+	name string,
+	createdAt time.Time,
+	description string,
+) dto.ReportSummary {
+	var authorID *int64
+	if author.Valid {
+		authorID = &author.Int64
+	}
 	return dto.ReportSummary{
-		Receipt:     receipt(report.ID),
-		Anonymous:   report.Anonymous,
-		AuthorID:    report.AuthorID,
-		AuthorName:  strings.TrimSpace(report.AuthorName),
-		CreatedAt:   report.CreatedAt.UTC(),
-		Description: report.Description,
+		Receipt:     receipt(id),
+		Anonymous:   anonymous,
+		AuthorID:    authorID,
+		AuthorName:  strings.TrimSpace(name),
+		CreatedAt:   createdAt.UTC(),
+		Description: description,
 	}
 }
 

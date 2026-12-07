@@ -1,7 +1,8 @@
-package migration //nolint:testpackage // Use the isolated migration rehearsal fixture.
+package migration_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,6 +15,9 @@ import (
 	"github.com/Koshsky/erp-backend/internal/bugreport/dto"
 	"github.com/Koshsky/erp-backend/internal/bugreport/repository"
 	"github.com/Koshsky/erp-backend/internal/bugreport/service"
+	"github.com/Koshsky/erp-backend/internal/database"
+	"github.com/Koshsky/erp-backend/internal/diagnostics"
+	"github.com/Koshsky/erp-backend/internal/migration"
 	domainerrors "github.com/Koshsky/erp-backend/pkg/errors"
 )
 
@@ -21,39 +25,70 @@ const reportAuthorID int64 = 915
 
 //nolint:paralleltest // btree_gist is installed once per database, before parallel migrations.
 func TestBugReportStorage(t *testing.T) {
-	pool := testPool(t, true)
+	pool := migration.RehearsalPool(t)
 	prepareBugReportUpgrade(t, pool)
 	repo := repository.New(pool)
 	svc := service.New(repo)
+	checkAmbientBugReportTransaction(t, pool, repo, svc)
 	report, id := checkSimultaneousReports(t, svc)
 	checkReportQuota(t, svc, report, id)
 	checkReportRetention(t, pool, repo, svc, report, id)
 	checkReportWriteFailure(t, pool, svc, report)
 }
 
-func prepareBugReportUpgrade(t *testing.T, pool *pgxpool.Pool) {
+func checkAmbientBugReportTransaction(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	repo *repository.Repository,
+	svc *service.Service,
+) {
 	t.Helper()
-	runner, err := engine(pool)
+	tx, err := pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = runner.Migrate(15); err != nil {
+	defer func() { _ = tx.Rollback(t.Context()) }()
+	ctx := database.WithTx(t.Context(), tx)
+	report := dto.CreateRequest{
+		ClientReportID: uuid.NewString(),
+		Description:    "Database transaction rehearsal",
+		Steps:          "Open planner",
+		Diagnostics:    &dto.Diagnostics{Schema: 1, Platform: "web"},
+	}
+	receipt, created, err := svc.Create(ctx, reportAuthorID, report)
+	if err != nil || !created {
+		t.Fatalf("create within transaction = %v, %v", created, err)
+	}
+	checkReportMissing(t, svc, receipt.ID)
+	if detail, getErr := svc.Get(ctx, receipt.ID); getErr != nil || detail.ID != receipt.ID {
+		t.Fatalf("report detail within transaction = %+v, %v", detail, getErr)
+	}
+	if rows, total, listErr := svc.List(ctx, 1, 0); listErr != nil || total != 1 || len(rows) != 1 ||
+		rows[0].ID != receipt.ID {
+		t.Fatalf("report list within transaction = %v, %d, %v", rows, total, listErr)
+	}
+	if removed, deleteErr := repo.DeleteExpired(ctx, time.Now().Add(time.Hour), 1); deleteErr != nil || removed != 1 {
+		t.Fatalf("delete within transaction = %d, %v", removed, deleteErr)
+	}
+	if err = tx.Rollback(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err = closeEngine(runner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = pool.Exec(t.Context(), `
+}
+
+func prepareBugReportUpgrade(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	migration.RehearseToVersion(t, pool, 15)
+	if _, err := pool.Exec(t.Context(), `
 INSERT INTO users (id, last_name, first_name, username, password_hash) VALUES
 (915, 'Иванов', 'Павел', 'reporter', 'unused'),
 (916, 'Петрова', 'Анна', 'second_reporter', 'unused')
 `); err != nil {
 		t.Fatal(err)
 	}
-	if err = Run(t.Context(), pool, testLogger()); err != nil {
+	if err := migration.Run(t.Context(), pool, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	state, err := Status(t.Context(), pool)
+	state, err := migration.Status(t.Context(), pool)
 	if err != nil || state.Version != 17 || state.Dirty {
 		t.Fatalf("bug reports upgrade: %+v, %v", state, err)
 	}
@@ -187,12 +222,17 @@ func checkReportRetention(
 	if n, err := repo.DeleteExpired(t.Context(), time.Now().UTC().AddDate(0, 0, -30), 1); err != nil || n != 1 {
 		t.Fatalf("retention delete = %d, %v", n, err)
 	}
-	if _, err := svc.Get(t.Context(), id); err == nil || domainerrors.StatusCode(err) != http.StatusNotFound {
-		t.Fatalf("expired report result = %v, expected not found", err)
-	}
+	checkReportMissing(t, svc, id)
 	_, total, listErr = svc.List(t.Context(), 1, 0)
 	if listErr != nil || total != 5 {
 		t.Fatalf("retained reports = %d, %v", total, listErr)
+	}
+}
+
+func checkReportMissing(t *testing.T, svc *service.Service, id int64) {
+	t.Helper()
+	if _, err := svc.Get(t.Context(), id); domainerrors.StatusCode(err) != http.StatusNotFound {
+		t.Fatalf("report is visible outside the transaction or after deletion: %v", err)
 	}
 }
 
@@ -208,6 +248,10 @@ ALTER TABLE bug_reports ADD CONSTRAINT bug_reports_rehearsal_failure CHECK (desc
 	receipt, created, err := svc.Create(t.Context(), reportAuthorID+1, report)
 	if err == nil || domainerrors.StatusCode(err) != http.StatusInternalServerError || created || receipt.ID != 0 {
 		t.Fatalf("failed database insert returned %+v, %v, %v", receipt, created, err)
+	}
+	code := diagnostics.ErrorCode(err)
+	if code != "DATABASE_SQLSTATE_23514" || strings.Contains(err.Error(), "rehearsal") {
+		t.Fatalf("database failure classification or redaction failed: %s, %v", code, err)
 	}
 	if _, err = pool.Exec(
 		t.Context(),

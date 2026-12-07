@@ -245,10 +245,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parse config file %s: %w", path, parseErr)
 	}
 
-	if cfg.BugReports.RetentionDays < 1 || cfg.BugReports.RetentionDays > maxBugReportRetentionDays {
-		return nil, fmt.Errorf("bug_reports.retention_days must be between 1 and %d", maxBugReportRetentionDays)
-	}
-
 	if envErr := applyEnv(&cfg); envErr != nil {
 		return nil, envErr
 	}
@@ -260,11 +256,13 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
-// validate enforces the invariants a disabled configuration cannot express by
-// itself: an enabled rate limit must carry positive requests_per_second and
-// burst, or the middleware would silently disable itself (requests_per_second
-// <= 0) or hard-block every request (burst <= 0) without any startup warning.
+// validate checks the effective configuration after applying environment overrides.
+// An enabled rate limiter needs a positive rate and burst to enforce its limit.
 func validate(cfg *Config) error {
+	if cfg.BugReports.RetentionDays < 1 || cfg.BugReports.RetentionDays > maxBugReportRetentionDays {
+		return fmt.Errorf("bug_reports.retention_days must be between 1 and %d", maxBugReportRetentionDays)
+	}
+
 	for name, limit := range map[string]RateLimitConfig{
 		"rate_limiting":      cfg.RateLimit,
 		"user_rate_limiting": cfg.UserRateLimit,
