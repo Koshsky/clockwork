@@ -36,10 +36,7 @@ import (
 )
 
 const (
-	requestPanicKey           = "server.request_panicked"
-	defaultServerStartTimeout = 5 * time.Second
-	defaultDialTimeout        = 1 * time.Second
-	defaultPollInterval       = 100 * time.Millisecond
+	requestPanicKey = "server.request_panicked"
 	// bootstrapTimeout bounds the first-launch administrator bootstrap (one
 	// lookup plus one insert): a hung database must not block startup forever.
 	bootstrapTimeout = 10 * time.Second
@@ -143,6 +140,14 @@ func (a *App) Start() error {
 		return fmt.Errorf("admin bootstrap: %w", err)
 	}
 
+	srvCfg := a.cfg.HTTPServer
+	address := fmt.Sprintf(":%d", srvCfg.Port)
+	var listenConfig net.ListenConfig
+	listener, err := listenConfig.Listen(context.Background(), "tcp", address)
+	if err != nil {
+		return fmt.Errorf("listen on application port: %w", err)
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 
@@ -198,9 +203,8 @@ func (a *App) Start() error {
 	a.prepareMetrics(router)
 
 	// Create HTTP server with configurable settings
-	srvCfg := a.cfg.HTTPServer
 	a.httpServer = &http.Server{
-		Addr:         fmt.Sprintf(":%d", srvCfg.Port),
+		Addr:         address,
 		Handler:      router,
 		ReadTimeout:  time.Duration(srvCfg.ReadTimeout),
 		WriteTimeout: time.Duration(srvCfg.WriteTimeout),
@@ -211,14 +215,11 @@ func (a *App) Start() error {
 		a.logger.Info("starting HTTP server",
 			"port", srvCfg.Port,
 		)
-		if err := a.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := a.httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
 			a.logger.Error("HTTP server error", "error", err)
 		}
 	}()
 
-	if err := a.waitForServer(defaultServerStartTimeout); err != nil {
-		return fmt.Errorf("server failed to start: %w", err)
-	}
 	// Bind diagnostics only after the business API owns its port.
 	a.startMetrics()
 	if a.retention != nil {
@@ -241,33 +242,6 @@ func (a *App) prepareMetrics(router *gin.Engine) {
 func (a *App) startMetrics() {
 	if err := a.metrics.Start(); err != nil {
 		a.logger.WarnContext(context.Background(), "metrics listener unavailable", "error", err)
-	}
-}
-
-func (a *App) waitForServer(timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	addr := fmt.Sprintf("localhost:%d", a.cfg.HTTPServer.Port)
-
-	dialer := &net.Dialer{
-		Timeout: defaultDialTimeout,
-	}
-
-	for {
-		conn, err := dialer.DialContext(ctx, "tcp", addr)
-		if err == nil {
-			_ = conn.Close()
-			return nil
-		}
-
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("timeout waiting for server: %w", ctx.Err())
-		default:
-		}
-
-		time.Sleep(defaultPollInterval)
 	}
 }
 
