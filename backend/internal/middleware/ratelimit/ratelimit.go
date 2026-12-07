@@ -26,6 +26,8 @@ type Config struct {
 	Burst             int
 	CleanupInterval   time.Duration
 	Expiration        time.Duration
+	// FailClosed rejects requests if the configured Redis limiter cannot be checked.
+	FailClosed bool
 	// Key selects the bucket identity (defaults to the client IP when nil).
 	Key KeyFunc
 }

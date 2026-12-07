@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/Koshsky/erp-backend/internal/response"
+	apierrors "github.com/Koshsky/erp-backend/pkg/errors"
 )
 
 // redisLimiter is a Redis-backed token bucket (M1). Bucket state is kept in a
@@ -19,13 +21,14 @@ import (
 // so concurrent requests and multiple application instances race-free share
 // one limit per key.
 type redisLimiter struct {
-	client  *redis.Client
-	prefix  string
-	keyFunc KeyFunc
-	rate    float64
-	burst   int
-	ttl     time.Duration
-	logger  *slog.Logger
+	client     *redis.Client
+	prefix     string
+	keyFunc    KeyFunc
+	rate       float64
+	burst      int
+	ttl        time.Duration
+	failClosed bool
+	logger     *slog.Logger
 }
 
 // rateLimitScript implements the token-bucket algorithm in Lua:
@@ -81,6 +84,16 @@ func (l *redisLimiter) handler() gin.HandlerFunc {
 
 		allowed, retryMs, err := l.allow(c.Request.Context(), key)
 		if err != nil {
+			if l.failClosed {
+				l.logger.ErrorContext(c.Request.Context(), "redis rate limit check failed", "error", err)
+				response.Error(c, l.logger, &apierrors.DomainError{
+					Status:  http.StatusServiceUnavailable,
+					Code:    apierrors.CodeInternal,
+					Message: "internal server error",
+				})
+				c.Abort()
+				return
+			}
 			// Runtime fail-open: a transient Redis outage after the successful
 			// startup check must never take the API down; the request proceeds
 			// unthrottled and the outage is visible in the logs.

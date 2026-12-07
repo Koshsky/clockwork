@@ -355,7 +355,7 @@ func createOwners(res access.Resource) (func(int64) access.Owners, bool) {
 		access.ResourceAssignment, access.ResourceState, access.ResourceComment,
 		access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return nil, false
 	}
 	return nil, false
@@ -706,7 +706,7 @@ func CreateCheck(rsrc access.Resource, parent func(*CheckCtx) (access.Owners, er
 			access.ResourceState, access.ResourceResource, access.ResourceWorker,
 			access.ResourceComment, access.ResourceUserCatalog, access.ResourceRBACConfig,
 			access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-			access.ResourceAudit, access.ResourceAutoCreate:
+			access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		}
 		if err != nil {
 			return err
@@ -1326,6 +1326,11 @@ var defaultRouteSpecs = []engine.RouteSpec{
 			paramAction:   engine.ActionName(engine.ActionView),
 			paramOwner:    ownerModeNone,
 		},
+	},
+	{
+		Name:   "bugreport.view",
+		Kind:   kindAnyCapability,
+		Params: map[string]any{paramPermissions: []string{"bug_reports/view"}},
 	},
 }
 

@@ -289,7 +289,7 @@ func ownField(res access.Resource, owners access.Owners) int64 {
 	case access.ResourceMilestone, access.ResourceAssignment, access.ResourceState,
 		access.ResourceComment, access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return 0
 	}
 	return 0
@@ -307,7 +307,7 @@ func parentField(res access.Resource, owners access.Owners) int64 {
 		access.ResourceWorker, access.ResourceComment,
 		access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return 0
 	}
 	return 0
@@ -329,7 +329,7 @@ func ancestorMatch(res access.Resource, owners access.Owners, userID int64) bool
 		access.ResourceWorker, access.ResourceComment,
 		access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return false
 	}
 	return false
@@ -461,7 +461,7 @@ func viewAncestors(res access.Resource) []access.Resource {
 		access.ResourceUserAdmin,
 		access.ResourceStateAdmin,
 		access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return nil
 	}
 	return nil

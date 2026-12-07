@@ -75,7 +75,7 @@ func viewParentSubject(res access.Resource) string {
 		access.ResourceUserAdmin,
 		access.ResourceStateAdmin,
 		access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate:
+		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
 		return ""
 	}
 	return ""
