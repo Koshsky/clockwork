@@ -58,6 +58,27 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+it('keeps the same launcher when signing in and only offers submission with a session', async () => {
+  context.value = null
+  await nextTick()
+  const launcher = trigger()
+  launcher.click()
+  await nextTick()
+
+  expect(dialog()?.textContent).toContain(t('bugReports.signInRequired'))
+  expect(dialog()?.querySelector('form')).toBeNull()
+  expect(service.prepare).not.toHaveBeenCalled()
+  expect(service.send).not.toHaveBeenCalled()
+
+  context.value = 'author:epoch2'
+  await nextTick()
+  expect(trigger()).toBe(launcher)
+  expect(dialog()).toBeNull()
+  launcher.click()
+  await nextTick()
+  expect(fields()).toHaveLength(2)
+})
+
 it('only sends on explicit submission with both fields, coalesces repeats, and retries the frozen report', async () => {
   let reject!: (error: Error) => void
   service.send.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))

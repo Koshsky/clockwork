@@ -50,10 +50,6 @@ function close() {
   else open.value = false
 }
 
-function openReport() {
-  if (currentContext()) open.value = true
-}
-
 function reportFailure(error: unknown): string {
   const { status, code } = bugReportError(error)
   if (code === 'BUG_REPORT_CONTEXT_CHANGED' || status === 401) return 'bugReports.sessionChanged'
@@ -119,19 +115,22 @@ function edit() {
 
 <template>
   <button
-    v-if="currentContext()"
     type="button"
     class="bug-report-trigger"
     :aria-label="t('bugReports.title')"
     aria-haspopup="dialog"
-    @click="openReport"
+    @click="open = true"
   >
     <AppIcon name="bug" :size="21" />
   </button>
 
   <ModalForm :open="open" :title="t('bugReports.title')" max-width="540px"
     :close-disabled="busy" @close="close">
-    <div v-if="number" class="br-content">
+    <div v-if="!currentContext()" class="br-content">
+      <p>{{ t('bugReports.signInRequired') }}</p>
+    </div>
+
+    <div v-else-if="number" class="br-content">
       <p class="br-receipt" role="status">{{ t('bugReports.receipt', { number }) }}</p>
       <div class="br-actions">
         <button ref="done" class="br-primary" type="button" @click="close">{{ t('common.close') }}</button>

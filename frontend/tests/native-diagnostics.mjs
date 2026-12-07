@@ -11,6 +11,7 @@ import { readVersion } from '../scripts/app-version.cjs'
 import { launchElectronFixture } from './helpers/electron.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const { desktopPolicy, securityHeaders } = createRequire(import.meta.url)('../desktop/security.cjs')
+const openNativeDiagnostics = page => page.evaluate(async () => (await import('/src/diagnostics/native.ts')).openNativeDiagnostics())
 const server = await createServer({ root, configFile: false, cacheDir: path.join(root, 'node_modules/.vite-o09-diagnostics'),
   plugins: [vue(), rendererBuildComposition('desktop', readVersion())], resolve: { alias: { '@': path.join(root, 'src') } },
   define: { __APP_VERSION__: JSON.stringify(readVersion()), 'import.meta.env.VITE_API_URL': JSON.stringify('/api/v1') },
@@ -31,11 +32,14 @@ try {
   })
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(base + '/login')
-  await expect(page.getByRole('button', { name: 'Diagnostics', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Diagnostics', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Report a bug', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Report a bug' })).toContainText('Sign in to send a bug report.')
+  await page.keyboard.press('Escape')
   await app.evaluate(() => {
     globalThis.diagnosticJournalFixture.record('main', 'diagnostic', { response: { status: 403, data: { error: { code: 'FORBIDDEN', message: 'private-canary' } } }, config: { headers: { Authorization: 'private-canary' } } }, {}, 'failed')
   })
-  await page.getByRole('button', { name: 'Diagnostics', exact: true }).click()
+  await openNativeDiagnostics(page)
   const dialog = page.getByRole('dialog', { name: 'Diagnostics' })
   await expect(dialog.getByRole('button', { name: 'Save bundle' })).toBeEnabled()
   const preview = await dialog.locator('textarea').inputValue()
@@ -53,11 +57,11 @@ try {
     globalThis.attachSessionFixture(win.webContents); void win.loadURL(options.url)
   }, { preload: path.join(root, 'desktop/preload.js'), url: base + '/login' })
   const other = await otherWindow
-  await other.getByRole('button', { name: 'Diagnostics', exact: true }).click()
+  await openNativeDiagnostics(other)
   await expect(other.getByRole('dialog', { name: 'Diagnostics' }).locator('textarea')).toHaveValue(preview)
   await app.evaluate(() => globalThis.sessionFixture.selectServer('http://127.0.0.1:9/api/v1'))
   await expect(other.getByRole('dialog', { name: 'Diagnostics' })).toBeHidden()
-  await page.getByRole('button', { name: 'Diagnostics', exact: true }).click()
+  await openNativeDiagnostics(page)
   await expect(dialog.locator('textarea')).not.toHaveValue(preview)
   expect((await dialog.locator('textarea').inputValue())).not.toContain('FORBIDDEN')
   expect(violations).toEqual([]); expect(errors).toEqual([]); expect(foreign).toEqual([])

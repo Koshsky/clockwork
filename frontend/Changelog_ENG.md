@@ -10,7 +10,7 @@ The web app and the desktop wrapper are versioned together.
 
 ### Added
 
-- Users can submit bug reports from a square launcher with reproduction steps and diagnostic context.
+- The square bug icon is visible before and after sign-in. Signed-in users can submit reproduction steps and diagnostics.
 
 - Support staff can read submitted bug reports in the web interface.
 

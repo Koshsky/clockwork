@@ -1,12 +1,9 @@
 # Local Electron diagnostics
 
-Use the [bug report form](bug-reports.md) while signed in. For sign-in and startup
-issues, open **Diagnostics** on the sign-in page. Preparing and saving the local
-bundle does not require a reachable backend, copy
-SQLite, refresh credentials, upload telemetry or replay queued changes. Review the
-read-only JSON preview, then choose **Save bundle** and a new destination through
-the native file chooser. Saving writes exactly that preview; an existing file is
-never overwritten. Refresh the report to capture subsequent changes.
+The [bug report form](bug-reports.md) is the user entry point and uses data from
+the native journal. The isolated renderer test also exercises the local bundle
+preview and saving through the native file chooser. The bundle can be prepared
+without a backend connection. Saving writes the exact preview to a new file.
 
 ## What is collected
 

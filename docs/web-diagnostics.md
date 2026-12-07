@@ -4,15 +4,13 @@
 [O02 diagnostic data contract](diagnostic-data.md). It requires no error service,
 external SDK, telemetry endpoint, monitoring stack or browser offline engine.
 
-## For users
+## Browser history
 
-For signed-in users, the bug button opens the [bug report form](bug-reports.md).
-The sign-in screen still provides **Diagnostics** for sign-in and startup issues. The panel
-shows known frontend/backend versions, recent error categories, controlled error
-codes and available server request IDs. Preview the report, then choose **Copy
-report** if you want to share it with your administrator. Clipboard permission
-failure leaves a selectable read-only report for manual copying. Nothing is sent
-to the developers, an administrator or an external service automatically.
+The lower-left bug icon opens the [bug report form](bug-reports.md) after sign-in.
+The form uses the local error history, which includes known frontend and backend
+versions, recent error categories, controlled codes and server request IDs.
+The browser test opens the standalone preview programmatically to verify the
+same history and its limits.
 
 Opening the panel explicitly uses the existing public `/api/v1/about` read to
 look up the backend version. That sends no report or history. The panel remains
@@ -103,7 +101,7 @@ Chromium context, with intercepted fixture HTTP responses and the unchanged web
 CSP. It needs installed dependencies and a local Chrome (`PLAYWRIGHT_CHANNEL` can
 select another installed supported channel). It does not build a release, contact
 a real backend, use existing browser profiles, credentials or application data.
-It checks sign-in/manual report, actual Axios failures/correlation, promise/chunk
+It checks the bug icon before and after sign-in, actual Axios failures/correlation, promise/chunk
 hooks, separate tab histories, navigation/Gantt/PDF capture/download/print (including Ctrl+S/Ctrl+P), handled
 PDF failure/retry, offline/recovery, cross-tab epoch reset, a narrow-screen panel and
 absence of diagnostic uploads/CSP violations. The intentional rejection in its

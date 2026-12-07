@@ -188,7 +188,7 @@ test('acceptance packaging rejects an output symlink and resolves nonexistent ch
 
 test('web composition substitutes native diagnostics and rejects an accidental native renderer dependency', async () => {
   const { rendererReplacement, inspectRendererModules } = await composition
-  assert.equal(rendererReplacement('web', root, './native', root + '/src/diagnostics/entry.ts'), root + '/src/platform/build/web/nativeDiagnostics.ts')
-  assert.equal(rendererReplacement('desktop', root, './native', root + '/src/diagnostics/entry.ts'), null)
+  assert.equal(rendererReplacement('web', root, './native', root + '/src/diagnostics/NativeDiagnosticsPanel.vue'), root + '/src/platform/build/web/nativeDiagnostics.ts')
+  assert.equal(rendererReplacement('desktop', root, './native', root + '/src/diagnostics/NativeDiagnosticsPanel.vue'), null)
   assert.throws(() => inspectRendererModules('web', root, [root + '/src/diagnostics/native.ts']), /Wrong web/)
 })

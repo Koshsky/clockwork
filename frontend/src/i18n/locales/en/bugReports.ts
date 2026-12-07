@@ -1,5 +1,6 @@
 export default {
   title: 'Report a bug',
+  signInRequired: 'Sign in to send a bug report.',
   supportTitle: 'Bug reports',
   description: 'What went wrong?',
   descriptionPlaceholder: 'Describe what happened and what you expected.',

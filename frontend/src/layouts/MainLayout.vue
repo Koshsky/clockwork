@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BugReportDialog from '@/bugReports/BugReportDialog.vue'
 import { bugReportJournal } from '@/bugReports/journal'
 import { useBugReportContext } from '@/bugReports/useBugReportContext'
 import AppHeader from '../components/common/AppHeader/AppHeader.vue'
@@ -114,7 +113,6 @@ onBeforeUnmount(() => {
       @reorder-category="onReorderCategory"
       @reorder-item="onReorderItem"
     />
-    <BugReportDialog />
     <div class="ml-col">
       <AppHeader />
       <div class="ml-body">

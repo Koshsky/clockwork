@@ -1,5 +1,6 @@
 export default {
   title: 'Сообщить об ошибке',
+  signInRequired: 'Войдите, чтобы отправить баг-репорт.',
   supportTitle: 'Баг-репорты',
   description: 'Что пошло не так?',
   descriptionPlaceholder: 'Опишите, что произошло и чего вы ожидали.',
