@@ -71,7 +71,7 @@ try {
   await expect(page.getByRole('button', { name: 'Диагностика', exact: true })).toHaveCount(0)
   const signedOutBounds = await launcher.boundingBox()
   const { width, height } = page.viewportSize()
-  expect(signedOutBounds).toEqual({ x: width - 54, y: height - 54, width: 40, height: 40 })
+  expect(signedOutBounds).toEqual({ x: width - 30, y: height - 82, width: 30, height: 30 })
   await launcher.press('Enter')
   const bugReport = page.getByRole('dialog', { name: 'Сообщить об ошибке' })
   await expect(bugReport).toContainText('Войдите, чтобы отправить баг-репорт.')

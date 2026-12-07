@@ -1,10 +1,10 @@
 # Bug reports
 
-The bug icon stays at the lower right of the web and desktop app, including on the
-sign-in screen. Sign in to enter what went wrong and how to reproduce it. The form
-shows what diagnostics it will attach. After sending, it displays a receipt such
-as `CW-1042`. If the connection fails during sending, retry in the same form to
-recover the existing receipt when the server already saved the report.
+The bug icon sits against the right edge near the bottom of the web and desktop
+app, including on the sign-in screen. Sign in to enter what went wrong and how to
+reproduce it. The form shows what diagnostics it will attach. After sending, it
+displays a receipt such as `CW-1042`. If the connection fails during sending,
+retry in the same form to recover the receipt if the server saved the report.
 
 The snapshot includes the app environment and up to 50 events from the preceding
 15 minutes. Events contain controlled action and error codes, routes and request

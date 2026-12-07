@@ -121,7 +121,7 @@ function edit() {
     aria-haspopup="dialog"
     @click="open = true"
   >
-    <AppIcon name="bug" :size="21" />
+    <AppIcon name="bug" :size="17" />
   </button>
 
   <ModalForm :open="open" :title="t('bugReports.title')" max-width="540px"
@@ -173,24 +173,35 @@ function edit() {
 <style scoped>
 .bug-report-trigger {
   position: fixed;
-  right: max(14px, env(safe-area-inset-right));
-  inset-block-end: max(14px, env(safe-area-inset-bottom));
+  right: 0;
+  inset-block-end: max(52px, env(safe-area-inset-bottom));
   z-index: var(--z-bug-report-trigger);
   display: grid;
   place-items: center;
-  inline-size: 40px;
-  block-size: 40px;
+  inline-size: 30px;
+  block-size: 30px;
+  padding: 0;
   border: 1px solid var(--ui-border-strong);
-  border-radius: var(--ui-radius-sm);
+  border-right: 0;
+  border-radius: 7px 0 0 7px;
   background: var(--ui-surface);
   color: var(--ui-accent);
   box-shadow: var(--ui-shadow-md);
+  box-shadow: -2px 3px 9px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 42%));
   cursor: pointer;
 }
 .bug-report-trigger:hover { background: var(--ui-surface-2); }
-.bug-report-trigger:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 3px; }
-@media (pointer: coarse) {
-  .bug-report-trigger { inline-size: 44px; block-size: 44px; }
+.bug-report-trigger:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+@media (any-pointer: coarse) {
+  .bug-report-trigger::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 50%;
+    inline-size: 44px;
+    block-size: 44px;
+    transform: translateY(-50%);
+  }
 }
 @media print {
   .bug-report-trigger { display: none; }
