@@ -83,10 +83,15 @@ try {
   await page.getByRole('button', { name: 'Закрыть', exact: true }).first().click()
   const username = page.locator('input[autocomplete=username]')
   const password = page.locator('input[autocomplete=current-password]')
+  const accent = await page.locator('.lp-btn').evaluate(button => getComputedStyle(button).backgroundColor)
   async function expectWholeValueSelected(field) {
     await field.dblclick({ position: { x: 27, y: 20 } })
-    const range = await field.evaluate(input => [input.selectionStart, input.selectionEnd])
-    expect(range).toEqual([0, (await field.inputValue()).length])
+    const selection = await field.evaluate(input => ({
+      range: [input.selectionStart, input.selectionEnd],
+      color: getComputedStyle(input, '::selection').backgroundColor,
+    }))
+    expect(selection.range).toEqual([0, (await field.inputValue()).length])
+    expect(selection.color).toBe(accent)
   }
   await username.fill('fixture.account')
   await password.fill('private-canary')

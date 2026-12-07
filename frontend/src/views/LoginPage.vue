@@ -222,4 +222,10 @@ function goToRedirect() {
 .lp-brand-head .lp-bsub {
   margin-bottom: 24px; /* tighten the gap before the form heading */
 }
+
+/* Keep selection distinct from the browser's autofill background. */
+.lp-form :deep(input::selection) {
+  background-color: var(--ui-accent);
+  color: var(--ui-accent-on);
+}
 </style>
