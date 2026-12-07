@@ -271,13 +271,25 @@ function preloadFixture() {
 }
 test('preload exposes only narrow bridge methods, never Electron events or raw invocation', () => {
   const f = preloadFixture()
-  assert.deepEqual(Object.keys(f.context.bridge).sort(), ['appVersion', 'diagnostics', 'isElectron', 'queue', 'service', 'session'])
+  assert.deepEqual(Object.keys(f.context.bridge).sort(), ['appVersion', 'bugReports', 'diagnostics', 'isElectron', 'queue', 'service', 'session'])
+  assert.deepEqual(Object.keys(f.context.bridge.bugReports), ['request'])
   assert.deepEqual(Object.keys(f.context.bridge.diagnostics), ['request'])
   assert.deepEqual(Object.keys(f.context.bridge.service).sort(), ['businessProtocol', 'cancel', 'execute', 'read', 'status', 'subscribe'])
 })
 test('preload rejects oversized trees before serializing IPC to main', async () => {
   const f = preloadFixture(), result = await f.evaluate("bridge.service.execute({ operation:'task.update', input: { id:1, patch:{title:'x'.repeat(65537)} } })")
   assert.equal(result.status, 'rejected'); assert.equal(f.sent.length, 0)
+})
+test('preload bounds bug-report bytes and invokes only its dedicated channel', async () => {
+  const f = preloadFixture()
+  const rejected = await f.evaluate("bridge.bugReports.request({ action:'submit', description:'ф'.repeat(32768) })")
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.error, 'BUG_REPORT_INVALID')
+  assert.equal(f.sent.length, 0)
+  const reply = await f.evaluate("bridge.bugReports.request({ action:'prepare', contextId:'current', events:[] })")
+  assert.equal(reply.ok, true)
+  assert.equal(f.sent.length, 1)
+  assert.equal(f.sent[0].channel, 'erp:bug-reports')
 })
 test('preload owns protocol and method fields even if a page tries to override them', async () => {
   const f = preloadFixture(); await f.evaluate("bridge.service.read({ protocol:999,kind:'command',operation:'planning.tasks',requestId:'r',contextId:'c',source:'refresh' })")
