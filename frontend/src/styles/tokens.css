@@ -139,6 +139,7 @@
   --z-side-merged: 70; /* merged group labels */
   --z-side-panel: 80; /* resource codes layer, timesheet names panel */
   --z-corner: 90; /* the corner cell (side panel + header) */
+  --z-bug-report-trigger: 95; /* report trigger above the workspace */
   --z-side-dialog: 30000; /* full-screen side panels, below centered modals */
   --z-diagnostics: 45000; /* explicit local diagnostic report above the active workspace */
 }

@@ -4,6 +4,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { installWebDiagnostics } from './install'
 import { createWebDiagnosticHistory } from './history'
+import { guestWebDiagnostics, reportWebUiError, resetWebDiagnostics, webDiagnostics } from './web'
 
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks() })
 it('captures an actual Vue render error and preserves an existing error handler', () => {
@@ -39,6 +40,35 @@ it('records promise, window, chunk and real lazy-route failures without preventi
     expect(history.report()).not.toContain('private')
   } finally { stop() }
 })
+
+it('keeps only the event category for UI failures observed on signed-out login', async () => {
+  resetWebDiagnostics()
+  const page = { render: () => h('div') }
+  const app = createApp(page)
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/login', name: 'login', component: page },
+    { path: '/planner', name: 'planner', component: page },
+  ] })
+  let signedIn = false
+  const stop = installWebDiagnostics(app, router, window, (kind, error) => {
+    reportWebUiError(kind, error, !signedIn && router.currentRoute.value.name === 'login')
+  })
+  try {
+    await router.push('/planner')
+    window.dispatchEvent(new Event('vite:preloadError'))
+    await router.push('/login')
+    const error = { code: 'ERR_NETWORK', message: 'private error', response: { status: 403 } }
+    window.dispatchEvent(new ErrorEvent('error', { error }))
+    signedIn = true
+    window.dispatchEvent(new Event('vite:preloadError'))
+
+    expect(guestWebDiagnostics.snapshot().records).toEqual([expect.objectContaining({
+      kind: 'window', failure: 'window', diagnostic: { event: 'diagnostic', platform: 'web', error_code: 'UNEXPECTED' },
+    })])
+    expect(webDiagnostics.snapshot().records.map(record => [record.kind, record.count])).toEqual([['chunk', 2], ['window', 1]])
+  } finally { stop(); resetWebDiagnostics() }
+})
+
 it('cleans hooks idempotently and diagnostics failures cannot affect handling', () => {
   const app = createApp({ render: () => h('div') })
   const router = createRouter({ history: createMemoryHistory(), routes: [] })

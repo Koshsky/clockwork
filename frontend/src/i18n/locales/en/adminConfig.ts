@@ -27,6 +27,7 @@ export default {
       state_admin: 'statuses (administration)',
       org_structure: 'company structure',
       audit: 'audit log',
+      bug_reports: 'bug reports',
       comment: 'comments',
     },
     resourceTitle: {
@@ -46,6 +47,7 @@ export default {
       state_admin: 'Day-type dictionary',
       org_structure: 'Company structure',
       audit: 'Activity log',
+      bug_reports: 'Bug reports',
       comment: 'Comments',
     },
     resourceHelp: {
@@ -125,6 +127,7 @@ export default {
       dayTypes: 'Edit timesheet day types',
       structure: 'View company structure',
       audit: 'View activity log',
+      bug_reports: 'View bug reports',
     },
     description: {
       employeeCalendar: 'Add and remove attendance and absence periods. Does not modify user accounts.',
@@ -135,6 +138,7 @@ export default {
       dayTypes: 'Create, edit and delete working-day and absence labels. Does not allow employee calendar changes.',
       structure: 'Employee reporting hierarchy. Does not allow manager or account changes.',
       audit: 'User activity history. Requests and responses may contain operational data.',
+      bug_reports: 'The bug report list and individual reports with diagnostics.',
     },
   },
 

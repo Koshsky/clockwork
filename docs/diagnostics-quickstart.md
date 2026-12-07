@@ -4,12 +4,10 @@ No monitoring server is required. Start with the symptom, time and versions;
 never send passwords, cookies, `.env`, full profiles or database dumps as a
 technical error report.
 
-1. **User interface or saving problem.** Open **Diagnostics** in the header or
-   on the sign-in page. Web: review/copy the local tab report. Electron: review
-   the local report, then save it through **Save bundle**. Share it with your
-   installation administrator explicitly; the application does not upload it.
-   A browser reload clears web history. Electron keeps rotated private local
-   logs. An unavailable backend version is shown as `unknown`, not guessed.
+1. **User interface or saving problem.** Open the bug icon at the lower right and
+   submit a [bug report](bug-reports.md). Find it under **Admin → Bug reports** in
+   the web app. Reports from the sign-in screen are anonymous. A browser reload
+   clears web history. Electron keeps rotated local logs.
 2. **Find the server request.** Use the safe `X-Request-ID`, time and backend
    version from that report to select the backend's JSON logs. In the managed
    layout the API service is `erp`:

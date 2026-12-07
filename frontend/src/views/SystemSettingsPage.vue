@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '@/i18n'
-import { getApiUrl, setApiUrl, httpSchemeWarning } from '../config'
+import { getApiUrl, httpSchemeWarning, normalizeServerToApiUrl } from '../config'
 import { scheme, setScheme } from '../theme'
 import { autoSync, saveSyncSettings } from '../settings'
 import {
@@ -23,6 +23,7 @@ import { DependencyStylePreview } from '@/components/planner/DependencyStylePrev
 import { linkStyleOptions } from '@/components/planner/linkStyleLabels'
 import { notifyError, notifyInfo, notifySuccess } from '../notify/state'
 import { platformCapabilities } from '@/platform/context'
+import { applicationData } from '@/store/data/uiServices'
 
 type SettingsSection = 'interface' | 'tables' | 'diagrams' | 'server'
 
@@ -40,6 +41,7 @@ const sections = computed<{ id: SettingsSection; label: string }[]>(() => [
 const connectorOptions = computed(() => linkStyleOptions())
 
 const apiUrl = ref('')
+const savingApiUrl = ref(false)
 
 /** Clamps the typed project duration into the allowed range (empty/invalid → default). */
 function normalizeProjectDays() {
@@ -60,21 +62,24 @@ function onProjectDaysEnter(e: KeyboardEvent) {
   ;(e.target as HTMLInputElement).blur()
 }
 
-/** Applies the URL from the field to the runtime config; false — invalid URL */
-function applyApiUrl(): boolean {
-  const warn = httpSchemeWarning(apiUrl.value)
-  if (warn) notifyInfo(warn)
-  const applied = setApiUrl(apiUrl.value, true)
-  if (!applied) {
+async function onSaveApiUrl() {
+  if (savingApiUrl.value) return
+  const server = normalizeServerToApiUrl(apiUrl.value)
+  if (!server) {
     notifyError(t('adminSystem.settings.connection.invalid'))
+    return
   }
-  return applied
-}
-
-/** The "Save" button for API_URL: validates and saves to localStorage */
-function onSaveApiUrl() {
-  if (!applyApiUrl()) return
-  notifySuccess(t('adminSystem.settings.connection.saved'))
+  const warn = httpSchemeWarning(server)
+  if (warn) notifyInfo(warn)
+  savingApiUrl.value = true
+  try {
+    await applicationData.sync.selectServer(server)
+    notifySuccess(t('adminSystem.settings.connection.saved'))
+  } catch {
+    notifyError(t('common.networkError'))
+  } finally {
+    savingApiUrl.value = false
+  }
 }
 
 watch(autoSync, saveSyncSettings)
@@ -357,7 +362,7 @@ onMounted(() => {
           />
         </label>
         <div class="st-actions st-actions--tight">
-          <button type="button" class="st-btn st-btn--sm" @click="onSaveApiUrl">
+          <button type="button" class="st-btn st-btn--sm" :disabled="savingApiUrl" @click="onSaveApiUrl">
             {{ t('common.save') }}
           </button>
         </div>

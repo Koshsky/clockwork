@@ -72,8 +72,9 @@ flowchart LR
   A --> D[(PostgreSQL)]
   A --> L[Local JSON logs and request ID]
   A --> J[(Existing audit Loki)]
-  U --> R[Bounded local diagnostic report]
-  R -->|explicit save and sharing| O[Installation operator]
+  U --> R[Bounded diagnostic snapshot]
+  R -->|explicit report submission| A
+  A -->|support web UI| O[Installation operator]
   O --> L
   A -.->|explicit private scrape| P[Operator's Prometheus]
   A -.->|explicit sanitized OTLP export| T[Operator's trace backend]
@@ -82,15 +83,13 @@ flowchart LR
   X --> N[Owner-selected demo notifications]
 ```
 
-Built-in diagnostics do not make network calls to a collector. The support report
-contains versions, controlled error/outcome codes, request IDs and relevant local
-status; never tokens, cookies, names, comments, raw URLs/query, SQL values, the
-credential vault or a copy of SQLite. Saving/sharing is an explicit user action.
-
-Web diagnostics use a bounded in-memory error history, not a new offline runtime.
-Electron has bounded rotated files and a previewable support bundle. Account/server
-changes cannot mix diagnostic contexts. Optional client upload is deferred; do not
-create an always-running reporting queue or server intake just to collect errors.
+The [bug report form](bug-reports.md) attaches versions, controlled event codes,
+request IDs and limited device information. It submits to the current Clockwork
+server on user confirmation. Support users can read reports in the web interface.
+Diagnostics exclude credentials, raw URLs, request/response bodies and files.
+Web history stays in memory. Signed-in Electron reports can use the rotated
+local journal. Anonymous submissions exclude previous accounts and their
+diagnostic history. Account and server changes invalidate pending snapshots.
 
 Optional endpoints are private and explicitly configured. Absence of a scraper,
 exporter receiver or Grafana must not affect startup, CRUD, navigation, PDF/printing

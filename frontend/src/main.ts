@@ -1,6 +1,6 @@
 import { captureNativeError, closeNativeDiagnostics } from './diagnostics/native'
 import { installWebDiagnostics } from './diagnostics/install'
-import { diagnosticsOpen, reportWebError, resetWebDiagnostics, webDiagnostics } from './diagnostics/web'
+import { diagnosticsOpen, reportWebUiError, resetWebDiagnostics, webDiagnostics } from './diagnostics/web'
 import { subscribeEpoch } from './sessionSync'
 import { loadBackendInfo } from './store/data/pageReads'
 import { stopApplicationPorts } from './store/data/applicationPorts'
@@ -64,10 +64,12 @@ const app = createApp(App)
 
 let stopDiagnostics: (() => void) | undefined
 if (platformCapabilities.kind === 'web') {
-  const stopHooks = installWebDiagnostics(app, router, window, reportWebError)
-  const stopEpoch = subscribeEpoch(resetWebDiagnostics)
   const auth = useAuthStore()
-  const stopIdentity = watch(() => auth.user?.id, resetWebDiagnostics, { flush: 'sync' })
+  const stopHooks = installWebDiagnostics(app, router, window, (kind, error) => {
+    reportWebUiError(kind, error, !auth.isAuthenticated && router.currentRoute.value.name === 'login')
+  })
+  const stopEpoch = subscribeEpoch(resetWebDiagnostics)
+  const stopIdentity = watch([() => auth.user?.id, () => auth.isAuthenticated], resetWebDiagnostics, { flush: 'sync' })
   let metadata: AbortController | undefined
   const stopPanel = watch(diagnosticsOpen, open => {
     metadata?.abort()

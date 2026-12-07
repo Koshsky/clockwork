@@ -1,5 +1,6 @@
-import { reportWebApiError, webDiagnostics } from './diagnostics/web'
+import { guestWebDiagnostics, reportWebApiError, webDiagnostics } from './diagnostics/web'
 import { diagnosticEvent } from '@/domain/diagnostics'
+import { API_PREFIX, getApiUrl } from './config'
 import { beginMutation, readStamp, mayApplyRead } from './offline/mutationGuard'
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { offlineFailFastAdapter } from './offline/failFast'
@@ -24,6 +25,7 @@ const AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout']
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean
+  expectedSessionEpoch?: string
 }
 
 /** Per-request opt-out from the global error notification: the caller owns the
@@ -38,6 +40,23 @@ interface SilentConfig extends InternalAxiosRequestConfig {
  *  without it the responses of different users would overwrite each other. */
 function cacheKey(config: InternalAxiosRequestConfig): string {
   return userCachePrefix() + axios.getUri(config)
+}
+
+function isGuestWebLogin(): boolean {
+  return platformCapabilities.kind === 'web' && !getAccessToken() && router.currentRoute.value.name === 'login'
+}
+
+function isGuestDiagnosticRequest(config: InternalAxiosRequestConfig): boolean {
+  try {
+    const origin = globalThis.location?.origin ?? 'http://localhost'
+    const api = new URL(getApiUrl() ?? API_PREFIX, origin)
+    const request = new URL(axios.getUri(config), origin)
+    const basePath = api.pathname.replace(/\/+$/, '')
+    return api.origin === origin && request.origin === origin && (
+      (config.method === 'post' && request.pathname === `${basePath}/auth/login`) ||
+      (config.method === 'get' && request.pathname === `${basePath}/about`)
+    )
+  } catch { return false }
 }
 
 /** The single in-flight refresh for all parallel 401s */
@@ -57,6 +76,7 @@ function redirectToLogin() {
  */
 export function setupHttp() {
   const diagnosticScopes = new WeakMap<object, symbol>()
+  const guestDiagnosticScopes = new WeakMap<object, symbol>()
   const epochs = new WeakMap<object, string>()
   const staleSession = (config: object) => epochs.has(config) && epochs.get(config) !== sessionEpoch()
   const cancelledSession = (config: InternalAxiosRequestConfig) => new axios.CanceledError('Session context changed', config)
@@ -74,13 +94,19 @@ export function setupHttp() {
   // through the normal refresh/retry path below.
   axios.interceptors.request.use((config) => {
     if (platformCapabilities.kind === 'web') {
-      epochs.set(config, sessionEpoch())
+      const epoch = sessionEpoch()
+      const expected = (config as RetryableConfig).expectedSessionEpoch
+      if (expected !== undefined && expected !== epoch) throw cancelledSession(config)
+      epochs.set(config, epoch)
       diagnosticScopes.set(config, webDiagnostics.contextToken())
     }
     if ((config.method ?? 'get').toLowerCase() === 'get') {
       reads.set(config, { stamp: readStamp(), prefix: userCachePrefix(), key: cacheKey(config) })
     }
     if (desktopSession && (window.erpDesktop?.queue || config.adapter !== offlineFailFastAdapter)) config.adapter = desktopSessionAdapter
+    if (isGuestWebLogin() && isGuestDiagnosticRequest(config)) {
+      guestDiagnosticScopes.set(config, guestWebDiagnostics.contextToken())
+    }
     const token = getAccessToken()
     config.headers = config.headers ?? {}
     const auth = String(config.headers['authorization'] || config.headers['Authorization'] || '')
@@ -111,7 +137,12 @@ export function setupHttp() {
         backendReachability.value = 'reachable'
       }
       if (platformCapabilities.kind === 'web' && config.url?.split('?')[0]?.endsWith('/about')) {
-        try { webDiagnostics.rememberBackendVersion(response.data?.data?.version, diagnosticScopes.get(config)) } catch { /* Optional metadata cannot fail a read. */ }
+        try {
+          const version = response.data?.data?.version
+          webDiagnostics.rememberBackendVersion(version, diagnosticScopes.get(config))
+          const guestScope = guestDiagnosticScopes.get(config)
+          if (guestScope && isGuestWebLogin()) guestWebDiagnostics.rememberBackendVersion(version, guestScope)
+        } catch { /* Optional metadata cannot fail a read. */ }
       }
       const read = reads.get(config)
       if (
@@ -142,6 +173,8 @@ export function setupHttp() {
       const read = reads.get(config)
       if (read && read.prefix !== userCachePrefix()) return Promise.reject(error)
       reportWebApiError(error, diagnosticScopes.get(config))
+      const guestScope = guestDiagnosticScopes.get(config)
+      if (guestScope && isGuestWebLogin()) guestWebDiagnostics.capture('api', error, undefined, guestScope)
 
       // Server unreachable (network, timeout, abort — any request without an HTTP response):
       // serve the last saved response from the cache (same { data, error } format). Read-time

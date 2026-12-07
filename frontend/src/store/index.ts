@@ -277,6 +277,8 @@ export const useAuthStore = defineStore('auth', () => {
   }, { flush: 'sync' })
 
   async function login(username: string, password: string) {
+    // Invalidate any guest draft before the loading state notifies view subscribers.
+    const own = desktopSession ? undefined : advanceSessionEpoch()
     loading.value = true
     error.value = null
     try {
@@ -287,7 +289,6 @@ export const useAuthStore = defineStore('auth', () => {
         if (state.mode !== 'online') return false
         scheduleWarmup()
       } else {
-        const own = advanceSessionEpoch()
         const accepted = await withSessionLock(async () => {
           const resp = await sessionRequests.login({ username: username.trim(), password }, authApiConfig())
           if (own !== sessionEpoch()) return false
