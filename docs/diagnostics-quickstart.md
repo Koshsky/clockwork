@@ -4,7 +4,7 @@ No monitoring server is required. Start with the symptom, time and versions;
 never send passwords, cookies, `.env`, full profiles or database dumps as a
 technical error report.
 
-1. **User interface or saving problem.** Open the bug icon at the lower left and
+1. **User interface or saving problem.** Open the bug icon at the lower right and
    submit a [bug report](bug-reports.md). Find it under **Admin → Bug reports** in
    the web app. Submission requires signing in. For sign-in or startup issues,
    check the server logs as described below. A browser reload clears web history.

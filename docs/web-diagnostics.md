@@ -6,7 +6,7 @@ external SDK, telemetry endpoint, monitoring stack or browser offline engine.
 
 ## Browser history
 
-The lower-left bug icon opens the [bug report form](bug-reports.md) after sign-in.
+The lower-right bug icon opens the [bug report form](bug-reports.md) after sign-in.
 The form uses the local error history, which includes known frontend and backend
 versions, recent error categories, controlled codes and server request IDs.
 The browser test opens the standalone preview programmatically to verify the

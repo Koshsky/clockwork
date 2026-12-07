@@ -1,6 +1,6 @@
 # Bug reports
 
-The bug icon stays at the lower left of the web and desktop app, including on the
+The bug icon stays at the lower right of the web and desktop app, including on the
 sign-in screen. Sign in to enter what went wrong and how to reproduce it. The form
 shows what diagnostics it will attach. After sending, it displays a receipt such
 as `CW-1042`. If the connection fails during sending, retry in the same form to

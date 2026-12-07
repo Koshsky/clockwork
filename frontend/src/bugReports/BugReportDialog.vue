@@ -173,7 +173,7 @@ function edit() {
 <style scoped>
 .bug-report-trigger {
   position: fixed;
-  inset-inline-start: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
   inset-block-end: max(14px, env(safe-area-inset-bottom));
   z-index: var(--z-bug-report-trigger);
   display: grid;
