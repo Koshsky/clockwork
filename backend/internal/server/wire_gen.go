@@ -12,15 +12,19 @@ import (
 	auth2 "github.com/Koshsky/erp-backend/internal/auth"
 	"github.com/Koshsky/erp-backend/internal/auth/delivery"
 	repository9 "github.com/Koshsky/erp-backend/internal/auth/repository"
-	service3 "github.com/Koshsky/erp-backend/internal/auth/service"
+	service4 "github.com/Koshsky/erp-backend/internal/auth/service"
 	"github.com/Koshsky/erp-backend/internal/authz"
 	delivery15 "github.com/Koshsky/erp-backend/internal/authz/delivery"
 	"github.com/Koshsky/erp-backend/internal/authz/repository"
 	"github.com/Koshsky/erp-backend/internal/authz/service"
 	"github.com/Koshsky/erp-backend/internal/auto_create"
 	delivery14 "github.com/Koshsky/erp-backend/internal/auto_create/delivery"
-	repository14 "github.com/Koshsky/erp-backend/internal/auto_create/repository"
-	service5 "github.com/Koshsky/erp-backend/internal/auto_create/service"
+	repository15 "github.com/Koshsky/erp-backend/internal/auto_create/repository"
+	service6 "github.com/Koshsky/erp-backend/internal/auto_create/service"
+	"github.com/Koshsky/erp-backend/internal/bugreport"
+	delivery17 "github.com/Koshsky/erp-backend/internal/bugreport/delivery"
+	repository10 "github.com/Koshsky/erp-backend/internal/bugreport/repository"
+	service3 "github.com/Koshsky/erp-backend/internal/bugreport/service"
 	"github.com/Koshsky/erp-backend/internal/cache"
 	"github.com/Koshsky/erp-backend/internal/config"
 	"github.com/Koshsky/erp-backend/internal/database"
@@ -33,8 +37,8 @@ import (
 	"github.com/Koshsky/erp-backend/internal/middleware/rbac"
 	"github.com/Koshsky/erp-backend/internal/planning"
 	delivery3 "github.com/Koshsky/erp-backend/internal/planning/delivery"
-	repository10 "github.com/Koshsky/erp-backend/internal/planning/repository"
-	service4 "github.com/Koshsky/erp-backend/internal/planning/service"
+	repository11 "github.com/Koshsky/erp-backend/internal/planning/repository"
+	service5 "github.com/Koshsky/erp-backend/internal/planning/service"
 	"github.com/Koshsky/erp-backend/internal/project_mgmt"
 	"github.com/Koshsky/erp-backend/internal/project_mgmt/assignment"
 	delivery8 "github.com/Koshsky/erp-backend/internal/project_mgmt/assignment/delivery"
@@ -56,20 +60,20 @@ import (
 	repository4 "github.com/Koshsky/erp-backend/internal/project_mgmt/task/repository"
 	"github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency"
 	delivery10 "github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency/delivery"
-	repository11 "github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency/repository"
+	repository12 "github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency/repository"
 	"github.com/Koshsky/erp-backend/internal/security/hibp"
 	"github.com/Koshsky/erp-backend/internal/security/jwt"
 	"github.com/Koshsky/erp-backend/internal/server/profiler"
 	"github.com/Koshsky/erp-backend/internal/timesheet"
 	"github.com/Koshsky/erp-backend/internal/timesheet/calendar"
 	delivery13 "github.com/Koshsky/erp-backend/internal/timesheet/calendar/delivery"
-	repository13 "github.com/Koshsky/erp-backend/internal/timesheet/calendar/repository"
+	repository14 "github.com/Koshsky/erp-backend/internal/timesheet/calendar/repository"
 	"github.com/Koshsky/erp-backend/internal/timesheet/resource"
 	delivery11 "github.com/Koshsky/erp-backend/internal/timesheet/resource/delivery"
 	repository6 "github.com/Koshsky/erp-backend/internal/timesheet/resource/repository"
 	"github.com/Koshsky/erp-backend/internal/timesheet/state"
 	delivery12 "github.com/Koshsky/erp-backend/internal/timesheet/state/delivery"
-	repository12 "github.com/Koshsky/erp-backend/internal/timesheet/state/repository"
+	repository13 "github.com/Koshsky/erp-backend/internal/timesheet/state/repository"
 	"github.com/Koshsky/erp-backend/internal/tracing"
 	"github.com/Koshsky/erp-backend/internal/user"
 	delivery2 "github.com/Koshsky/erp-backend/internal/user/delivery"
@@ -134,22 +138,24 @@ func InitializeApp(version string) (*App, error) {
 	client := audit.NewClient(slogLogger, auditConfig, userService)
 	sender := audit.NewSender(slogLogger, client, auditConfig)
 	auditMiddleware := audit.NewMiddleware(slogLogger, auditConfig, sender)
+	repositoryRepository := repository10.New(pool)
+	retention := service3.NewRetention(configConfig, slogLogger, repositoryRepository, metricsMetrics)
 	redisConfig := config.ProvideRedisConfig(configConfig)
 	redisClient, err := cache.ProvideRedisClient(redisConfig, slogLogger)
 	if err != nil {
 		return nil, err
 	}
 	provider := ratelimit.ProvideProvider(redisClient, redisConfig, slogLogger)
-	authService := service3.NewAuthService(slogLogger, userService, jwtService, authRepository, tracer)
+	authService := service4.NewAuthService(slogLogger, userService, jwtService, authRepository, tracer)
 	authHandler := delivery.NewAuthHandler(slogLogger, authService, jwtConfig)
 	module := auth2.ProvideModule(authHandler, slogLogger, provider)
 	userHandler := delivery2.NewUserHandler(slogLogger, userService, middleware)
 	userModule := user.ProvideModule(userHandler, slogLogger)
-	planningRepository := repository10.NewPlanningRepository(slogLogger, pool)
-	planningService := service4.NewPlanningService(slogLogger, tracer, planningRepository)
+	planningRepository := repository11.NewPlanningRepository(slogLogger, pool)
+	planningService := service5.NewPlanningService(slogLogger, tracer, planningRepository)
 	planningHandler := delivery3.NewPlanningHandler(slogLogger, planningService, middleware)
 	planningModule := planning.ProvideModule(planningHandler)
-	taskDependencyRepository := repository11.NewTaskDependencyRepository(slogLogger, pool)
+	taskDependencyRepository := repository12.NewTaskDependencyRepository(slogLogger, pool)
 	taskdependencyService := taskdependency.NewService(slogLogger, tracer, taskDependencyRepository)
 	taskService := task.NewService(slogLogger, tracer, taskRepository, taskdependencyService)
 	taskHandler := delivery4.NewTaskHandler(slogLogger, taskService, middleware)
@@ -167,15 +173,15 @@ func InitializeApp(version string) (*App, error) {
 	projectmgmtModule := projectmgmt.ProvideModule(taskHandler, projectHandler, processHandler, milestoneHandler, assignmentHandler, commentHandler, taskDependencyHandler)
 	resourceService := resource.NewService(slogLogger, tracer, resourceRepository)
 	resourceHandler := delivery11.NewResourceHandler(slogLogger, resourceService, middleware)
-	stateRepository := repository12.NewStateRepository(slogLogger, pool)
+	stateRepository := repository13.NewStateRepository(slogLogger, pool)
 	stateService := state.NewService(slogLogger, tracer, stateRepository)
 	stateHandler := delivery12.NewStateHandler(slogLogger, stateService, middleware)
-	calendarRepository := repository13.NewCalendarRepository(slogLogger, pool)
+	calendarRepository := repository14.NewCalendarRepository(slogLogger, pool)
 	calendarService := calendar.NewService(slogLogger, tracer, calendarRepository)
 	calendarHandler := delivery13.NewCalendarHandler(slogLogger, calendarService, middleware)
 	timesheetModule := timesheet.ProvideModule(resourceHandler, stateHandler, calendarHandler)
-	autoCreateRepository := repository14.NewAutoCreateRepository(slogLogger, pool)
-	autoCreateService := service5.NewAutoCreateService(slogLogger, tracer, autoCreateRepository)
+	autoCreateRepository := repository15.NewAutoCreateRepository(slogLogger, pool)
+	autoCreateService := service6.NewAutoCreateService(slogLogger, tracer, autoCreateRepository)
 	autoCreateHandler := delivery14.NewAutoCreateHandler(slogLogger, autoCreateService, middleware)
 	autocreateModule := autocreate.ProvideModule(autoCreateHandler)
 	serviceService := service.NewRBACService(slogLogger, ruleRepository, policyStore, middleware)
@@ -184,8 +190,11 @@ func InitializeApp(version string) (*App, error) {
 	authzModule := authz.ProvideModule(rbacHandler, slogLogger, ownerProbe)
 	auditHandler := delivery16.NewAuditHandler(slogLogger, client, middleware)
 	auditModule := audit.ProvideModule(auditHandler, auditConfig)
-	v2 := ProvideModules(module, userModule, planningModule, projectmgmtModule, timesheetModule, autocreateModule, authzModule, auditModule)
-	app, err := New(configConfig, slogLogger, pool, authMiddleware, profilerProfiler, metricsMetrics, outcomes, tracer, idempotencyMiddleware, auditMiddleware, policyStore, userService, redisClient, provider, v2)
+	service7 := service3.New(repositoryRepository)
+	handler := delivery17.NewHandler(slogLogger, service7, middleware)
+	bugreportModule := bugreport.ProvideModule(handler, provider, jwtConfig)
+	v2 := ProvideModules(module, userModule, planningModule, projectmgmtModule, timesheetModule, autocreateModule, authzModule, auditModule, bugreportModule)
+	app, err := New(configConfig, slogLogger, pool, authMiddleware, profilerProfiler, metricsMetrics, outcomes, tracer, idempotencyMiddleware, auditMiddleware, retention, policyStore, userService, redisClient, provider, v2)
 	if err != nil {
 		return nil, err
 	}

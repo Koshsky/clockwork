@@ -63,7 +63,9 @@ else
   last = now
 end
 
-local elapsed = math.max(0, now - last)
+-- Preserve the accounting timestamp if Redis's wall clock moves backwards.
+now = math.max(now, last)
+local elapsed = now - last
 tokens = math.min(burst, tokens + elapsed / 1000 * rate)
 
 if tokens >= 1 then
@@ -73,7 +75,7 @@ if tokens >= 1 then
 end
 
 local retry = math.ceil((1 - tokens) / rate * 1000)
-redis.call('SET', KEYS[1], tostring(tokens) .. ':' .. tostring(last), 'PX', ttl)
+redis.call('SET', KEYS[1], tostring(tokens) .. ':' .. tostring(now), 'PX', ttl)
 return {0, retry}
 `)
 

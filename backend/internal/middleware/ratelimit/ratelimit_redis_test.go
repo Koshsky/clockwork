@@ -143,13 +143,15 @@ func TestRedisLimiterRefills(t *testing.T) {
 	if status, _ := runProvider(handler); status != http.StatusOK {
 		t.Fatalf("first request: status = %d, want 200", status)
 	}
-	// 5ms later the bucket has only half a token at 100 tokens/s — still 429.
-	mr.SetTime(base.Add(5 * time.Millisecond))
-	if status, _ := runProvider(handler); status != http.StatusTooManyRequests {
-		t.Fatalf("second request: status = %d, want 429", status)
+	// Retrying without advancing the clock cannot refill any more tokens.
+	for _, elapsed := range []time.Duration{5 * time.Millisecond, 5 * time.Millisecond, 9 * time.Millisecond} {
+		mr.SetTime(base.Add(elapsed))
+		if status, _ := runProvider(handler); status != http.StatusTooManyRequests {
+			t.Fatalf("request after %s: status = %d, want 429", elapsed, status)
+		}
 	}
-	// 15ms (>= 1 token at 100/s) later the bucket has refilled: deterministically 200.
-	mr.SetTime(base.Add(15 * time.Millisecond))
+	// At 10ms the bucket has one token at 100 tokens/s.
+	mr.SetTime(base.Add(10 * time.Millisecond))
 	if status, _ := runProvider(handler); status != http.StatusOK {
 		t.Fatalf("request after refill: status = %d, want 200", status)
 	}

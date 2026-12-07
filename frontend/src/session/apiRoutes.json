@@ -86,6 +86,39 @@
     "query": []
   },
   {
+    "operation": "GET /bug-reports",
+    "method": "GET",
+    "path": "/bug-reports",
+    "pathTypes": {},
+    "query": [
+      "limit",
+      "offset"
+    ]
+  },
+  {
+    "operation": "POST /bug-reports",
+    "method": "POST",
+    "path": "/bug-reports",
+    "pathTypes": {},
+    "query": []
+  },
+  {
+    "operation": "POST /bug-reports/anonymous",
+    "method": "POST",
+    "path": "/bug-reports/anonymous",
+    "pathTypes": {},
+    "query": []
+  },
+  {
+    "operation": "GET /bug-reports/{id}",
+    "method": "GET",
+    "path": "/bug-reports/{id}",
+    "pathTypes": {
+      "id": "integer"
+    },
+    "query": []
+  },
+  {
     "operation": "GET /milestone",
     "method": "GET",
     "path": "/milestone",
