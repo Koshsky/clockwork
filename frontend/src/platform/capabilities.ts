@@ -20,5 +20,6 @@ export function detectCapabilities(bridge: { isElectron?: unknown } | null | und
 }
 
 export function platformPageAvailable(name: unknown, capabilities: Readonly<RuntimeCapabilities>): boolean {
+  if (name === 'bug-reports') return capabilities.kind === 'web'
   return capabilities.offlineBootstrap || !['system-console', 'system-queue', 'system-status'].includes(String(name))
 }

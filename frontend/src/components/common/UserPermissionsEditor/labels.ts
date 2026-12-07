@@ -80,6 +80,7 @@ const SCOPE_CATALOG: Record<string, ScopeOption[]> = {
   state_admin: [{ value: 'all', label: 'available' }],
   org_structure: [{ value: 'all', label: 'available' }],
   audit: [{ value: 'all', label: 'available' }],
+  bug_reports: [{ value: 'all', label: 'available' }],
   comment: [{ value: 'all', label: 'available' }],
 }
 
@@ -131,7 +132,7 @@ export const GROUPS: ReadonlyArray<{ key: string; resources: readonly string[] }
   // renders, in the trailing fallback section of the grid.
   {
     key: 'advanced',
-    resources: ['user_catalog', 'user_admin', 'rbac_config', 'auto_create', 'state_admin', 'org_structure', 'audit', 'comment'],
+    resources: ['user_catalog', 'user_admin', 'rbac_config', 'auto_create', 'state_admin', 'org_structure', 'audit', 'bug_reports', 'comment'],
   },
 ]
 
@@ -143,6 +144,7 @@ export const ADMIN_CAPABILITIES = [
   { key: 'day-types', resource: 'state', actions: ['create', 'update', 'delete'], title: 'dayTypes', description: 'dayTypes' },
   { key: 'structure', resource: 'org_structure', actions: ['view'], title: 'structure', description: 'structure' },
   { key: 'audit', resource: 'audit', actions: ['view'], title: 'audit', description: 'audit' },
+  { key: 'bug_reports', resource: 'bug_reports', actions: ['view'], title: 'bug_reports', description: 'bug_reports' },
 ] as const
 
 /** Legacy partial grants stay visible until explicitly replaced. */
@@ -226,6 +228,7 @@ export const DEFAULT_GRANT_ZONE: Record<string, string> = {
   state_admin: 'all',
   org_structure: 'all',
   audit: 'all',
+  bug_reports: 'all',
   comment: 'all',
 }
 

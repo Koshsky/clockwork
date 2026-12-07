@@ -1,16 +1,18 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/platform/context', () => ({ platformCapabilities: { get kind() { return mocks.kind }, optionalStorage: false } }))
+import { guestWebDiagnostics, resetWebDiagnostics } from './diagnostics/web'
 import { beginMutation } from './offline/mutationGuard'
 
-const mocks = vi.hoisted(() => ({ kind: 'desktop', epoch: 'initial', put: vi.fn(), get: vi.fn(), byPath: vi.fn(), replay: vi.fn(), scheduledReplay: vi.fn(), offline: { value: false }, loggedOut: false, renew: vi.fn(), token: 'test-token', expired: false, prefix: 'u51:' }))
+const mocks = vi.hoisted(() => ({ routeName: 'planner', kind: 'desktop', epoch: 'initial', put: vi.fn(), get: vi.fn(), byPath: vi.fn(), replay: vi.fn(), scheduledReplay: vi.fn(), offline: { value: false }, loggedOut: false, renew: vi.fn(), token: 'test-token', expired: false, prefix: 'u51:' }))
 vi.mock('./sessionSync', () => ({ sessionEpoch: () => mocks.epoch }))
-vi.mock('./router', () => ({ default: { currentRoute: { value: { name: 'planner', fullPath: '/planner' } }, push: vi.fn() } }))
+vi.mock('./router', () => ({ default: { currentRoute: { value: { get name() { return mocks.routeName }, fullPath: '/planner' } }, push: vi.fn() } }))
 vi.mock('./offline/cache', () => ({ cachePut: mocks.put, cacheGet: mocks.get, cacheGetByPath: mocks.byPath, userCachePrefix: () => mocks.prefix }))
 vi.mock('./offline/outbox', () => ({ replayOutboxToCache: mocks.replay, scheduleReplayOutboxToCache: mocks.scheduledReplay, createMutationKey: () => crypto.randomUUID() }))
 vi.mock('./offline/state', () => ({ isOffline: mocks.offline }))
 vi.mock('./offline/sync', () => ({ ensureAutoSession: mocks.renew }))
 vi.mock('./loggedOut', () => ({ isLoggedOut: () => mocks.loggedOut }))
+vi.mock('./config', () => ({ API_PREFIX: '/api/v1', getApiUrl: () => '/api/v1' }))
 vi.mock('./token', () => ({ getAccessToken: () => mocks.token, accessTokenExpired: () => mocks.expired }))
 import { setupHttp } from './http'
 import router from './router'
@@ -18,7 +20,8 @@ import router from './router'
 const adapter = axios.defaults.adapter
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.kind = 'desktop'; mocks.epoch = 'initial'
+  mocks.kind = 'desktop'; mocks.epoch = 'initial'; mocks.routeName = 'planner'
+  resetWebDiagnostics()
   mocks.offline.value = false
   mocks.loggedOut = false
   mocks.token = 'test-token'
@@ -230,4 +233,24 @@ it.each(['web', 'desktop'])('does not print URL, query, credentials or body on a
     expect(output).toContain('ERR_NETWORK')
     expect(errorLog).toHaveBeenCalledWith('[http]', { event: 'http-network', error_code: 'ERR_NETWORK' })
   } finally { log.mockRestore(); errorLog.mockRestore() }
+})
+
+it('captures only a sanitized public login failure for guest bug reports', async () => {
+  mocks.kind = 'web'
+  mocks.routeName = 'login'
+  axios.defaults.adapter = async config => {
+    throw new AxiosError('Private message', 'ERR_BAD_REQUEST', config, undefined, {
+      config, status: 401, statusText: 'Unauthorized', headers: { 'x-request-id': 'a'.repeat(32) },
+      data: { error: { code: 'INVALID_CREDENTIALS', message: 'Private message' } },
+    })
+  }
+  await expect(axios.post('/api/v1/auth/login', { password: 'private value' })).rejects.toBeInstanceOf(AxiosError)
+  expect(guestWebDiagnostics.snapshot().records).toEqual([])
+
+  mocks.token = ''
+  await expect(axios.post('/api/v1/auth/login', { password: 'another private value' })).rejects.toBeInstanceOf(AxiosError)
+  expect(guestWebDiagnostics.snapshot().records).toEqual([expect.objectContaining({
+    kind: 'api', failure: 'unauthorized',
+    diagnostic: { event: 'http-network', error_code: 'INVALID_CREDENTIALS', status: 401, platform: 'web' },
+  })])
 })

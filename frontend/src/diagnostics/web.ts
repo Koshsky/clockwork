@@ -4,6 +4,8 @@ import { sessionEpoch } from '@/sessionSync'
 import { createWebDiagnosticHistory, type WebDiagnosticKind } from './history'
 
 export const webDiagnostics = createWebDiagnosticHistory({ version: __APP_VERSION__, context: sessionEpoch })
+// Public diagnostics are populated only by explicitly recognized signed-out requests.
+export const guestWebDiagnostics = createWebDiagnosticHistory({ version: __APP_VERSION__, context: sessionEpoch })
 export const diagnosticsOpen = ref(false)
 export function openDiagnostics() {
   if (platformCapabilities.kind !== 'web') return
@@ -15,6 +17,7 @@ export function reportWebError(kind: WebDiagnosticKind, error?: unknown, request
 }
 export function resetWebDiagnostics() {
   webDiagnostics.reset()
+  guestWebDiagnostics.reset()
   diagnosticsOpen.value = false
 }
 /** Read only the reviewed correlation header; never retain an Axios response. */

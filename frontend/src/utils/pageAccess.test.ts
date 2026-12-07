@@ -19,11 +19,11 @@ describe('page access follows server action grants', () => {
 })
 
 describe('administration isolation', () => {
-  const rights = ['user_admin/view', 'user_admin/update', 'rbac_config/update', 'auto_create/view', 'auto_create/update', 'state/view', 'state/update', 'org_structure/view', 'audit/view', 'user_catalog/view', 'worker/view']
+  const rights = ['user_admin/view', 'user_admin/update', 'rbac_config/update', 'auto_create/view', 'auto_create/update', 'state/view', 'state/update', 'org_structure/view', 'audit/view', 'bug_reports/view', 'user_catalog/view', 'worker/view']
   const pages: Record<string, string[]> = {
     users: ['user_admin/view'], permissions: ['rbac_config/update'], 'user-access': ['rbac_config/update'],
     'auto-create': ['auto_create/view', 'auto_create/update'],
-    structure: ['org_structure/view'], audit: ['audit/view'], employees: ['worker/view'],
+    structure: ['org_structure/view'], audit: ['audit/view'], 'bug-reports': ['bug_reports/view'], employees: ['worker/view'],
   }
   it.each(Object.entries(pages))('%s accepts its own permissions and rejects unrelated settings', (page, allowed) => {
     for (const key of rights) {
