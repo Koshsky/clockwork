@@ -52,13 +52,14 @@ func (p *Provider) New(cfg Config) gin.HandlerFunc {
 
 	if p.client != nil {
 		limiter := &redisLimiter{
-			client:  p.client,
-			prefix:  p.prefix,
-			keyFunc: keyFunc,
-			rate:    cfg.RequestsPerSecond,
-			burst:   cfg.Burst,
-			ttl:     cfg.Expiration,
-			logger:  p.logger,
+			client:     p.client,
+			prefix:     p.prefix,
+			keyFunc:    keyFunc,
+			rate:       cfg.RequestsPerSecond,
+			burst:      cfg.Burst,
+			ttl:        cfg.Expiration,
+			failClosed: cfg.FailClosed,
+			logger:     p.logger,
 		}
 		return limiter.handler()
 	}

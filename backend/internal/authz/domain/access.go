@@ -39,6 +39,8 @@ const (
 	ResourceAudit
 	// ResourceAutoCreate controls the new-project template independently of RBAC.
 	ResourceAutoCreate
+	// ResourceBugReports controls access to the private support inbox.
+	ResourceBugReports
 )
 
 // Owners is an entity's chain of owners: the project owner and the process owner.

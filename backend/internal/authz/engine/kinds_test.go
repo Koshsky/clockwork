@@ -77,6 +77,7 @@ func TestScopeApplicableTable(t *testing.T) {
 		access.ResourceOrgStructure: false,
 		access.ResourceAudit:        false,
 		access.ResourceAutoCreate:   false,
+		access.ResourceBugReports:   false,
 	}
 	parentRes := map[access.Resource]bool{
 		access.ResourceProject:      false,
@@ -95,6 +96,7 @@ func TestScopeApplicableTable(t *testing.T) {
 		access.ResourceOrgStructure: false,
 		access.ResourceAudit:        false,
 		access.ResourceAutoCreate:   false,
+		access.ResourceBugReports:   false,
 	}
 	ancestorRes := map[access.Resource]bool{
 		access.ResourceProject:      false,
@@ -113,6 +115,7 @@ func TestScopeApplicableTable(t *testing.T) {
 		access.ResourceOrgStructure: false,
 		access.ResourceAudit:        false,
 		access.ResourceAutoCreate:   false,
+		access.ResourceBugReports:   false,
 	}
 	for i := access.ResourceProject; i <= access.ResourceRBACConfig; i++ {
 		if !engine.ScopeApplicable(i, engine.ScopeAll) {

@@ -19,6 +19,7 @@ const (
 	RBAC      Stage = "rbac"
 	Planning  Stage = "planning"
 	Calendar  Stage = "calendar"
+	BugReport Stage = "bug_report"
 )
 
 // Outcome is a controlled observation, not a client acknowledgement guarantee.
@@ -40,7 +41,18 @@ const (
 )
 
 func stages() [stageCount]Stage {
-	return [stageCount]Stage{Durable, Legacy, Receipt, Revision, Rollback, Migration, RBAC, Planning, Calendar}
+	return [stageCount]Stage{
+		Durable,
+		Legacy,
+		Receipt,
+		Revision,
+		Rollback,
+		Migration,
+		RBAC,
+		Planning,
+		Calendar,
+		BugReport,
+	}
 }
 func outcomes() [outcomeCount]Outcome {
 	return [outcomeCount]Outcome{
@@ -79,7 +91,7 @@ func (o Outcome) Valid() bool {
 	return false
 }
 
-const stageCount = 9
+const stageCount = 10
 const outcomeCount = 12
 
 // Outcomes keeps bounded process-local counts independently of logging/export.

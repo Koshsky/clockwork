@@ -108,6 +108,11 @@ func New(
 func (m *Middleware) Handler() gin.HandlerFunc {
 	m.startCleanup()
 	return func(c *gin.Context) {
+		// Reports own submission idempotency, and private reads must recheck the support grant every time.
+		if path := c.FullPath(); path == "/api/v1/bug-reports" || path == "/api/v1/bug-reports/:id" {
+			c.Next()
+			return
+		}
 		if len(c.Request.Header.Values(headerOperationID)) != 0 {
 			m.handleOperation(c)
 			return

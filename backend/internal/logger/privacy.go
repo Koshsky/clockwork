@@ -63,6 +63,9 @@ func technicalValueAllowed(attr slog.Attr) bool {
 		const maxRouteLength = 256
 		return attr.Value.Kind() == slog.KindString && len(attr.Value.String()) <= maxRouteLength &&
 			strings.HasPrefix(attr.Value.String(), "/") && !strings.ContainsAny(attr.Value.String(), "?\r\n")
+	case "report_id":
+		// The receipt ID is server-assigned and serves only to correlate successful submissions.
+		return attr.Value.Kind() == slog.KindInt64 && attr.Value.Int64() > 0
 	case "status",
 		"duration_ms",
 		"port",
@@ -71,6 +74,7 @@ func technicalValueAllowed(attr slog.Attr) bool {
 		"acquired_conns",
 		"total_conns",
 		"dropped_total",
+		"deleted_count",
 		"pending",
 		"in_flight",
 		"oldest_age_ms",
