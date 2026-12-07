@@ -78,8 +78,9 @@ function captureDiagnostics(snapshot, request, now, anonymous) {
 function createBugReportsIpc({ ipcMain, trusted, session, journal, version, now = Date.now }) {
   const prepared = new Map()
   let context = session.status().contextId
-  let disposed = false
+  let disposed = false, offlineGeneration = 0
   const stop = session.subscribe(state => {
+    if (state.mode !== 'online') offlineGeneration++
     if (state.contextId === context) return
     context = state.contextId
     prepared.clear()
@@ -118,7 +119,11 @@ function createBugReportsIpc({ ipcMain, trusted, session, journal, version, now 
     if (!snapshot || snapshot.snapshotId !== request.snapshotId || snapshot.context !== request.contextId ||
         snapshot.document !== document || snapshot.server !== server || snapshot.anonymous !== anonymous) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
     if (snapshot.pending) return safeReply('BUG_REPORT_BUSY')
-    if (!anonymous && session.status().mode !== 'online') return safeReply('BUG_REPORT_OFFLINE')
+    // Renewal can restore online mode before a pending submission resumes.
+    const submitGeneration = offlineGeneration
+    const staysOnline = () => anonymous || (offlineGeneration === submitGeneration && session.status().mode === 'online')
+    if (!staysOnline()) return safeReply('BUG_REPORT_OFFLINE')
+    const isCurrent = () => matches() && staysOnline()
 
     const body = {
       client_report_id: request.clientReportId.toLowerCase(), description: request.description.trim(),
@@ -137,7 +142,7 @@ function createBugReportsIpc({ ipcMain, trusted, session, journal, version, now 
       const result = anonymous
         ? await session.sendAnonymousReport(origin, { ...parameters, server }, matches)
         : await session.api(origin, { ...parameters, operation: OPERATION, requestId: randomUUID() },
-          { bypassQueue: true, isCurrent: matches, abortOnDetach: true })
+          { bypassQueue: true, isCurrent, abortOnDetach: true })
       if (!matches()) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
       if (result.status !== 200 && result.status !== 201) {
         const code = result.data?.error?.code
@@ -147,8 +152,9 @@ function createBugReportsIpc({ ipcMain, trusted, session, journal, version, now 
       if (!Number.isSafeInteger(id) || id < 1 || number !== 'CW-' + id) return safeReply('BUG_REPORT_SEND_UNCONFIRMED')
       return { ok: true, value: { id, number } }
     } catch (error) {
-      if (!matches() || error?.message === 'SESSION_CONTEXT_CHANGED') return safeReply('BUG_REPORT_CONTEXT_CHANGED')
-      if (error?.message === 'SESSION_OFFLINE') return safeReply('BUG_REPORT_OFFLINE')
+      if (!matches()) return safeReply('BUG_REPORT_CONTEXT_CHANGED')
+      if (!staysOnline() || error?.message === 'SESSION_OFFLINE') return safeReply('BUG_REPORT_OFFLINE')
+      if (error?.message === 'SESSION_CONTEXT_CHANGED') return safeReply('BUG_REPORT_CONTEXT_CHANGED')
       if (error?.message === 'SESSION_BUSY') return safeReply('BUG_REPORT_BUSY')
       if (error?.message === 'SESSION_INVALID_REQUEST') return safeReply('BUG_REPORT_UNAVAILABLE')
       return safeReply('BUG_REPORT_SEND_UNCONFIRMED')
