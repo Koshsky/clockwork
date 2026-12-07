@@ -39,6 +39,9 @@ export default {
     inspect: 'Разобрать загрузку {resource} за {date}',
     breakdown: 'Загрузка ресурса «{resource}»',
     daily: 'Требуется {used} · Доступно {available}',
+    deficit: 'Не хватает {count}',
+    noAssignments: 'Нет назначений',
+    noProject: 'Проект не указан',
     total: 'Всего: {count}',
   },
   usage: {

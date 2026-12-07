@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import ModalForm from '@/components/common/ModalForm/ModalForm.vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { SidePanel } from '@/components/common/SidePanel'
 import { t as translate } from '@/i18n'
+import { dateLocale, fmtDate as formatDateLabel } from '@/i18n/date'
 import { fmtDate, toDate } from '@/domain/calendar'
 import CalendarHeader from '../CalendarHeader/CalendarHeader.vue'
 import TimelineGrid from '../TimelineGrid/TimelineGrid.vue'
@@ -171,25 +172,54 @@ function usageForDayPreview(resourceId: number, day: Date): number {
 }
 
 const selection = ref<{ id: number; start: Date; end: Date } | null>(null)
+const breakdownOpen = ref(false)
 const selectedResource = computed(() => displayResources.value.find(resource => resource.id === selection.value?.id))
+const numberFormat = computed(() => new Intl.NumberFormat(dateLocale()))
+
+watch(selectedResource, (resource) => {
+  if (!resource) breakdownOpen.value = false
+})
+
+function inspectCell(id: number, start: Date, end: Date) {
+  selection.value = { id, start, end }
+  breakdownOpen.value = true
+}
+
 const breakdown = computed(() => {
   const cell = selection.value
   if (!cell || !selectedResource.value) return []
   const rows = []
   for (const day = new Date(cell.start); day <= cell.end; day.setDate(day.getDate() + 1)) {
-    const tasks = displayProcesses.value.flatMap(process => process.tasks.flatMap(task => {
-      if (day < toDate(task.start_date) || day > toDate(task.end_date)) return []
-      const assignment = task.resources.find(resource => resource.resource_id === cell.id)
-      if (!assignment?.quantity) return []
-      return [{ id: task.id, title: task.title, project: process.project_code, quantity: assignment.quantity }]
-    }))
-    rows.push({ date: fmtDate(day), available: availableForDay(cell.id, day), used: tasks.reduce((sum, task) => sum + task.quantity, 0), tasks })
+    const groups = new Map<string, { id: number; title: string; quantity: number }[]>()
+    let used = 0
+    for (const process of displayProcesses.value) {
+      const project = process.project_code ?? ''
+      for (const task of process.tasks) {
+        if (day < toDate(task.start_date) || day > toDate(task.end_date)) continue
+        const assignment = task.resources.find(resource => resource.resource_id === cell.id)
+        if (!assignment?.quantity) continue
+        const tasks = groups.get(project) ?? []
+        tasks.push({ id: task.id, title: task.title, quantity: assignment.quantity })
+        groups.set(project, tasks)
+        used += assignment.quantity
+      }
+    }
+    const available = availableForDay(cell.id, day)
+    rows.push({
+      date: fmtDate(day),
+      label: formatDateLabel(day),
+      available,
+      used,
+      deficit: available == null ? 0 : Math.max(0, used - available),
+      groups,
+    })
   }
   return rows
 })
 
-function openContributor(id: number) {
-  selection.value = null
+async function openContributor(id: number) {
+  breakdownOpen.value = false
+  await nextTick()
   emit('edit', id)
 }
 
@@ -211,7 +241,7 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
     <TimelineGrid v-if="displayProcesses.length" id="task" :origin="origin" :unit="unit" :focus-date="focusDate" :focus-group-id="focusGroupId" @ctxmenu="onGridCtx" @header-ctxmenu="(p) => emit('header-ctxmenu', p)" @visible-range="(p) => emit('visible-range', p)">
       <template #default="{ t }">
         <CalendarHeader :t="t" />
-        <ResourceHeader :t="t" :resources="displayResources" @inspect="(id, start, end) => selection = { id, start, end }" :usageFn="usageForDayPreview" :availableFn="availableForDay" :absence-by-resource="absenceByResource" />
+        <ResourceHeader :t="t" :resources="displayResources" :selected-cell="breakdownOpen ? selection : null" @inspect="inspectCell" :usageFn="usageForDayPreview" :availableFn="availableForDay" :absence-by-resource="absenceByResource" />
 
         <TaskGantt
           v-for="proc in displayProcesses"
@@ -242,28 +272,114 @@ function onGridCtx(p: { clientX: number; clientY: number; date: string | null; r
         />
       </template>
     </TimelineGrid>
-    <ModalForm :open="!!selectedResource" :title="translate('ui.resource.breakdown', { resource: selectedResource?.title || selectedResource?.code || '' })" @close="selection = null">
+    <SidePanel
+      :open="breakdownOpen && !!selectedResource"
+      :title="translate('ui.resource.breakdown', { resource: selectedResource?.title || selectedResource?.code || '' })"
+      @close="breakdownOpen = false"
+    >
       <div class="resource-days">
-        <section v-for="row in breakdown" :key="row.date">
-          <strong>{{ row.date }}</strong> · {{ translate('ui.resource.daily', { used: row.used, available: row.available ?? '—' }) }}
-          <ul v-if="row.tasks.length">
-            <li v-for="task in row.tasks" :key="task.id">
-              <button type="button" @click="openContributor(task.id)">{{ task.project }} {{ task.title }}</button> × {{ task.quantity }}
-            </li>
-          </ul>
+        <section v-for="row in breakdown" :key="row.date" class="resource-day">
+          <h4 class="resource-date"><time :datetime="row.date">{{ row.label }}</time></h4>
+          <div class="resource-summary">
+            <span>{{ translate('ui.resource.daily', {
+              used: numberFormat.format(row.used),
+              available: row.available == null ? '—' : numberFormat.format(row.available),
+            }) }}</span>
+            <strong v-if="row.deficit" class="resource-deficit">
+              {{ translate('ui.resource.deficit', { count: numberFormat.format(row.deficit) }) }}
+            </strong>
+          </div>
+          <p v-if="!row.groups.size" class="resource-empty">{{ translate('ui.resource.noAssignments') }}</p>
+          <div v-for="[project, tasks] in row.groups" :key="project" class="resource-project">
+            <h5 class="resource-project-title">{{ project || translate('ui.resource.noProject') }}</h5>
+            <ul class="resource-tasks">
+              <li v-for="task in tasks" :key="task.id" class="resource-task">
+                <button type="button" class="resource-task-link" @click="openContributor(task.id)">{{ task.title }}</button>
+                <strong class="resource-quantity">{{ numberFormat.format(task.quantity) }}</strong>
+              </li>
+            </ul>
+          </div>
         </section>
       </div>
-    </ModalForm>
+    </SidePanel>
   </PlannerStates>
 </template>
 
 <style scoped>
 .resource-days {
-  padding: 1rem;
-  overflow-y: auto;
-  max-height: 65vh;
+  display: grid;
+  gap: var(--ui-space-lg);
+  font-size: calc(var(--ui-font-scale, 1) * var(--ui-text-md));
 }
-.resource-days section + section {
-  margin-top: 1rem;
+.resource-day + .resource-day {
+  border-top: 1px solid var(--ui-border);
+  padding-top: var(--ui-space-lg);
+}
+.resource-date {
+  margin: 0 0 var(--ui-space-sm);
+  font-size: calc(var(--ui-font-scale, 1) * var(--ui-text-lg));
+}
+.resource-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-space-sm) var(--ui-space-md);
+}
+.resource-deficit {
+  border-radius: var(--ui-radius-sm);
+  padding: var(--ui-space-xs) var(--ui-space-sm);
+  background: var(--ui-usage-crit);
+  color: var(--ui-usage-crit-text);
+}
+.resource-empty {
+  margin: var(--ui-space-sm) 0 0;
+  color: var(--ui-text-muted);
+}
+.resource-project {
+  margin-top: var(--ui-space-md);
+}
+.resource-project-title {
+  margin: 0;
+  padding: var(--ui-space-sm);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-2);
+  overflow-wrap: anywhere;
+  font-size: calc(var(--ui-font-scale, 1) * var(--ui-text-base));
+}
+.resource-tasks {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.resource-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  border-bottom: 1px solid var(--ui-border);
+}
+.resource-task-link {
+  padding: var(--ui-space-sm);
+  background: transparent;
+  color: var(--ui-text);
+  border: none;
+  font: inherit;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.resource-task:hover,
+.resource-task:focus-within {
+  background: var(--ui-accent-soft);
+}
+.resource-task-link:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+.resource-quantity {
+  padding: var(--ui-space-sm);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
 }
 </style>

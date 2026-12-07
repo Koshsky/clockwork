@@ -57,7 +57,6 @@ const PENDING_RAW_Z_INDEX: Record<string, number[]> = {
   'components/common/ConfirmDialog/ConfirmDialog.vue': [50000],
   'components/common/ContextMenu/ContextMenu.vue': [50000],
   'components/common/DataTable/DataTable.vue': [2],
-  'components/common/HintPanel/HintPanel.vue': [30000],
   'components/common/ModalForm/ModalForm.vue': [40000],
   'components/common/PasswordDialog/PasswordDialog.vue': [40000],
   'components/common/TooltipCell/TooltipCell.vue': [9999],

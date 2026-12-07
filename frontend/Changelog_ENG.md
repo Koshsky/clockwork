@@ -12,7 +12,7 @@ Version headings follow a retrospective weekly calendar.
 
 ### Added
 
-- Resource usage cells open a daily breakdown with links to the tasks contributing to demand.
+- Resource usage cells open a right-side panel with a daily breakdown and links to contributing tasks.
 
 - Electron provides bounded local journals and a safe diagnostic bundle with preview.
 
