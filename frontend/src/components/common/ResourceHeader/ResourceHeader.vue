@@ -17,8 +17,13 @@ const props = defineProps<{
   resources: Resource[]
   usageFn: (resourceId: number, day: Date) => number
   availableFn: (resourceId: number, day: Date) => number | null
+  selectedCell?: { id: number; start: Date } | null
   /** Resource member absences by id (for the UsageCell tooltip) */
   absenceByResource?: Record<number, DtoResourceAbsenceResponse[]> | null
+}>()
+
+const emit = defineEmits<{
+  inspect: [resourceId: number, start: Date, end: Date]
 }>()
 
 interface CellUsage {
@@ -64,6 +69,7 @@ const showText = computed(() => props.t.cellPx >= 12)
 /** Resource row height and total code-layer height (for the negative margin) */
 const rowH = computed(() => (showText.value ? 18 : 9))
 const labelsH = computed(() => resourceCells.value.length * rowH.value)
+const selectedDate = computed(() => props.selectedCell ? fmtDate(props.selectedCell.start) : null)
 </script>
 
 <template>
@@ -98,16 +104,21 @@ const labelsH = computed(() => resourceCells.value.length * rowH.value)
   <div class="rs-block" :style="{ top: headerHeight(t.unit, t.cellPx) + 'px' }">
     <template v-for="rc in resourceCells" :key="'r' + rc.res.id">
       <div class="rs-row" :class="{ 'rs-row--compact': !showText }">
-        <div
+        <button
+          type="button"
           v-for="(u, k) in rc.cells"
           :key="k"
           class="rs-cell"
           :data-resource-id="rc.res.id"
           :data-date="visibleCells[k].date"
+          :aria-label="translate('ui.resource.inspect', { resource: rc.res.code, date: visibleCells[k].date })"
+          aria-haspopup="dialog"
+          :aria-pressed="selectedCell?.id === rc.res.id && selectedDate === visibleCells[k].date"
+          @click.stop="emit('inspect', rc.res.id, visibleCells[k].start, visibleCells[k].end)"
           :style="{ left: visibleCells[k].left, width: t.cellPx + 'px' }"
         >
           <UsageCell :used="u.used" :available="u.available" :isWeekend="u.isWeekend" :show-text="showText" :absentees="u.absentees" :context-key="visibleCells[k].contextKey" />
-        </div>
+        </button>
       </div>
     </template>
   </div>
@@ -164,10 +175,20 @@ const labelsH = computed(() => resourceCells.value.length * rowH.value)
   height: 9px;
 }
 .rs-cell {
+  border: 0;
+  font: inherit;
   position: absolute;
   top: 0;
   bottom: 0;
   padding: 0;
   background: var(--ui-surface);
+  cursor: pointer;
+}
+.rs-cell[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--ui-focus);
+  pointer-events: none;
 }
 </style>

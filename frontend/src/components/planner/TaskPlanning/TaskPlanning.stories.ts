@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import TaskPlanning from './TaskPlanning.vue'
 import { LABEL_WIDTH } from '../layout'
 import type { DtoDetailedProcess, DtoResource } from '@/api'
+import { t } from '@/i18n'
 
 const now = new Date()
 const y = now.getFullYear()
@@ -145,6 +146,125 @@ export const LabelColumnLayers: Story = {
       expect(Math.round(corner!.getBoundingClientRect().right)).toBe(
         Math.round(label!.getBoundingClientRect().right),
       )
+    })
+  },
+}
+
+const openContributor = fn()
+
+export const WeeklyResourceBreakdown: Story = {
+  tags: ['vitest'],
+  args: {
+    origin: '2026-11-09',
+    unit: 'week',
+    resources: [
+      { id: 8, code: 'ENG', title: 'Engineers' },
+      { id: 9, code: 'INS', title: 'Installers' },
+    ],
+    processes: [
+      {
+        id: 1, title: 'Installation', project_code: 'КО_505', start_date: '2026-11-09', end_date: '2026-11-15',
+        tasks: [
+          { id: 73, title: 'Install', start_date: '2026-11-09', end_date: '2026-11-09', resources: [{ id: 8, quantity: 2 }] },
+          { id: 74, title: 'Inspect', start_date: '2026-11-09', end_date: '2026-11-09', resources: [{ id: 8, quantity: 1 }] },
+          { id: 75, title: 'Assemble', start_date: '2026-11-10', end_date: '2026-11-10', resources: [{ id: 9, quantity: 3 }] },
+        ],
+      },
+    ],
+    calendar: [
+      { resource_id: 8, periods: [
+        { start_date: '2026-11-09', end_date: '2026-11-09', available: 4 },
+        { start_date: '2026-11-10', end_date: '2026-11-15', available: 1 },
+      ] },
+      { resource_id: 9, periods: [{ start_date: '2026-11-09', end_date: '2026-11-15', available: 1 }] },
+    ],
+    onEdit: openContributor,
+  },
+  play: async ({ canvasElement, step }) => {
+    openContributor.mockClear()
+    const body = within(canvasElement.ownerDocument.body)
+    const resourceCell = (id: number) => waitFor(() => {
+      const button = canvasElement.querySelector<HTMLButtonElement>(`[data-resource-id="${id}"][data-date="2026-11-09"]`)
+      if (!button) throw new Error(`Resource cell ${id} is missing`)
+      return button
+    })
+    const panel = async (resource: string) => {
+      const dialog = await body.findByRole('dialog', { name: t('ui.resource.breakdown', { resource }) })
+      await waitFor(() => expect(dialog).toBeVisible())
+      return dialog
+    }
+    const expandProject = async (container: HTMLElement) => {
+      const groups = container.querySelectorAll('details')
+      expect(groups).toHaveLength(1)
+      expect(groups[0]).not.toHaveAttribute('open')
+      const summary = groups[0].querySelector('summary')!
+      expect(summary).toHaveTextContent('КО_505')
+      await userEvent.click(summary)
+      expect(groups[0]).toHaveAttribute('open')
+    }
+    const engineers = await resourceCell(8)
+    const installers = await resourceCell(9)
+
+    await step('show daily demand in a full-height drawer', async () => {
+      expect(engineers).toHaveTextContent('3/1')
+      await userEvent.click(engineers)
+      const details = await panel('Engineers')
+      expect(details).toHaveAttribute('aria-modal', 'true')
+      const viewport = canvasElement.ownerDocument.documentElement
+      await waitFor(() => {
+        const bounds = details.getBoundingClientRect()
+        expect(Math.round(bounds.top)).toBe(0)
+        expect(Math.round(bounds.right)).toBe(viewport.clientWidth)
+        expect(Math.round(bounds.bottom)).toBe(viewport.clientHeight)
+        expect(Math.round(bounds.width)).toBe(Math.round(Math.min(440, viewport.clientWidth * 0.96)))
+      })
+      const days = details.querySelectorAll('section')
+      expect(days).toHaveLength(7)
+      expect(days[0].querySelector('time')).toHaveAttribute('datetime', '2026-11-09')
+      expect(days[0]).toHaveTextContent(t('ui.resource.daily', { used: 3, available: 4 }))
+      const close = within(details).getByRole('button', { name: t('common.close') })
+      expect(close).toHaveFocus()
+      close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+      expect(days[0].querySelector('summary')).toHaveFocus()
+      await expandProject(days[0])
+      const task = within(days[0]).getByRole('button', { name: /^Install$/ })
+      expect(task).toBeVisible()
+      expect(task.closest('li')).toHaveTextContent('2')
+      expect(within(days[0]).getByRole('button', { name: /^Inspect$/ })).toBeVisible()
+      expect(days[1].querySelector('time')).toHaveAttribute('datetime', '2026-11-10')
+      expect(days[1]).toHaveTextContent(t('ui.resource.daily', { used: 0, available: 1 }))
+      expect(within(days[1]).queryByRole('button')).not.toBeInTheDocument()
+      expect(engineers).toHaveAttribute('aria-pressed', 'true')
+      expect(installers).toBeVisible()
+    })
+
+    await step('close the drawer and inspect another resource', async () => {
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(engineers).toHaveAttribute('aria-pressed', 'false')
+      expect(engineers).toHaveFocus()
+
+      await userEvent.click(installers)
+      const dialog = await panel('Installers')
+      await expandProject(dialog)
+      const details = within(dialog)
+      expect(details.getByRole('button', { name: 'Assemble' })).toBeVisible()
+      expect(details.getByText(t('ui.resource.deficit', { count: 2 }))).toBeVisible()
+      expect(engineers).toHaveAttribute('aria-pressed', 'false')
+      expect(installers).toHaveAttribute('aria-pressed', 'true')
+      await userEvent.click(details.getByRole('button', { name: t('common.close') }))
+      await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(installers).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    await step('open a contributing task from the panel', async () => {
+      await userEvent.click(engineers)
+      const dialog = await panel('Engineers')
+      await expandProject(dialog)
+      const details = within(dialog)
+      await userEvent.click(details.getByRole('button', { name: /^Install$/ }))
+      expect(openContributor).toHaveBeenCalledWith(73)
+      await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument())
     })
   },
 }

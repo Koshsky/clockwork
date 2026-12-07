@@ -84,8 +84,9 @@ export default defineConfig(({ mode, command }) => {
     port: 5173,
     proxy: {
       '/api': {
-          target: apiTarget,
-        changeOrigin: true,
+        target: apiTarget,
+        // Preserve the browser-facing Host for the API origin check.
+        changeOrigin: false,
       },
     },
   },

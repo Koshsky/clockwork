@@ -40,6 +40,7 @@ const FOCUSABLE = [
   'select:not([disabled])',
   'textarea:not([disabled])',
   'iframe',
+  'details > summary:first-of-type',
   'audio[controls]',
   'video[controls]',
   '[contenteditable]:not([contenteditable="false"])',
@@ -50,6 +51,8 @@ const FOCUSABLE = [
 function isShown(el: HTMLElement): boolean {
   if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false
   if (el.closest('[hidden], [aria-hidden="true"], [inert]')) return false
+  // Browsers can report an offsetParent for content hidden by a closed disclosure.
+  if (el.closest('details:not([open]) > :not(summary:first-of-type)')) return false
   // offsetParent is null for display:none subtrees; the dialog itself may be
   // position:fixed (offsetParent === null) so it is checked separately.
   if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false
