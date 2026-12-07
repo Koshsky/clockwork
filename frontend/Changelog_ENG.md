@@ -28,7 +28,7 @@ The web app and the desktop wrapper are versioned together.
 
 - Technical diagnostics omit credentials, business payloads and raw error details.
 
-## [2.2.0] - 2026-11-17
+## [2.2.0] - 2026-11-30
 
 ### Added
 
@@ -38,13 +38,13 @@ The web app and the desktop wrapper are versioned together.
 
 - Resource lists clear forbidden or deleted rows, reject stale pages and preserve pagination after incomplete responses or network errors.
 
-## [2.1.0] - 2026-11-15
+## [2.1.0] - 2026-11-23
 
 ### Added
 
 - Deployment branding configures the company name, logo and primary color for web and offline Electron, with Clockwork defaults.
 
-## [2.0.0] - 2026-11-14
+## [2.0.0] - 2026-11-16
 
 ### Changed
 
@@ -176,7 +176,7 @@ The web app and the desktop wrapper are versioned together.
 
 - Weekly timelines use ISO 8601 week numbers and continuous Monday–Sunday weeks, with month boundaries positioned within weeks.
 
-## [1.5.0] - 2026-11-07
+## [1.5.0] - 2026-11-03
 
 ### Added
 
@@ -186,7 +186,7 @@ The web app and the desktop wrapper are versioned together.
 
 - The Decade scale is no longer offered in the scale menu or as the default unit (day/week only).
 
-## [1.4.0] - 2026-11-06
+## [1.4.0] - 2026-10-27
 
 ### Added
 
