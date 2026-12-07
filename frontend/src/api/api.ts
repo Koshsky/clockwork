@@ -219,6 +219,9 @@ export interface DtoCreateProjectResponse {
     'responsible_id'?: number;
     'start_date'?: string;
 }
+/**
+ * Extra fields return HTTP 400.
+ */
 export interface DtoCreateRequest {
     'client_report_id': string;
     'description': string;
@@ -350,6 +353,9 @@ export interface DtoDetailedTask {
     'subtasks'?: Array<DtoDetailedTask>;
     'title'?: string;
 }
+/**
+ * Extra fields in submissions return HTTP 400.
+ */
 export interface DtoDiagnostics {
     'architecture'?: string;
     'backend_version'?: string;
@@ -372,6 +378,9 @@ export const DtoDiagnosticsPlatformEnum = {
 
 export type DtoDiagnosticsPlatformEnum = typeof DtoDiagnosticsPlatformEnum[keyof typeof DtoDiagnosticsPlatformEnum];
 
+/**
+ * Extra fields in submissions return HTTP 400.
+ */
 export interface DtoEvent {
     'at': number;
     'code': string;
@@ -557,7 +566,7 @@ export interface DtoReorderTaskRequest {
 }
 export interface DtoReportDetail {
     'anonymous'?: boolean;
-    'author_id'?: number;
+    'author_id': number | null;
     'author_name'?: string;
     'created_at': string;
     'description': string;
@@ -568,7 +577,7 @@ export interface DtoReportDetail {
 }
 export interface DtoReportSummary {
     'anonymous'?: boolean;
-    'author_id'?: number;
+    'author_id': number | null;
     'author_name'?: string;
     'created_at': string;
     'description': string;
@@ -2234,7 +2243,7 @@ export class AutoCreateApi extends BaseAPI {
 export const BugReportsApiAxiosParamCreator = function (configuration?: Configuration) {
     return {
         /**
-         * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+         * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
          * @summary Submit a bug report anonymously
          * @param {DtoCreateRequest} report Bug report
          * @param {*} [options] Override http request option.
@@ -2269,7 +2278,7 @@ export const BugReportsApiAxiosParamCreator = function (configuration?: Configur
             };
         },
         /**
-         * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
+         * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
          * @summary Submit a bug report
          * @param {DtoCreateRequest} report Bug report
          * @param {*} [options] Override http request option.
@@ -2307,7 +2316,7 @@ export const BugReportsApiAxiosParamCreator = function (configuration?: Configur
             };
         },
         /**
-         * Return the full report including its diagnostic snapshot. Requires the bug_reports.view permission.
+         * Read report with diagnostics. Requires bug_reports/view.
          * @summary Get a bug report
          * @param {number} id Bug report ID
          * @param {*} [options] Override http request option.
@@ -2344,7 +2353,7 @@ export const BugReportsApiAxiosParamCreator = function (configuration?: Configur
             };
         },
         /**
-         * Return the newest reports first. Requires the bug_reports.view permission.
+         * List newest first. Requires bug_reports/view.
          * @summary List bug reports
          * @param {number} [limit] Page size (default 50, maximum 500)
          * @param {number} [offset] Number of reports to skip
@@ -2396,7 +2405,7 @@ export const BugReportsApiFp = function(configuration?: Configuration) {
     const localVarAxiosParamCreator = BugReportsApiAxiosParamCreator(configuration)
     return {
         /**
-         * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+         * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
          * @summary Submit a bug report anonymously
          * @param {DtoCreateRequest} report Bug report
          * @param {*} [options] Override http request option.
@@ -2409,7 +2418,7 @@ export const BugReportsApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
+         * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
          * @summary Submit a bug report
          * @param {DtoCreateRequest} report Bug report
          * @param {*} [options] Override http request option.
@@ -2422,7 +2431,7 @@ export const BugReportsApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Return the full report including its diagnostic snapshot. Requires the bug_reports.view permission.
+         * Read report with diagnostics. Requires bug_reports/view.
          * @summary Get a bug report
          * @param {number} id Bug report ID
          * @param {*} [options] Override http request option.
@@ -2435,7 +2444,7 @@ export const BugReportsApiFp = function(configuration?: Configuration) {
             return (axios, basePath) => createRequestFunction(localVarAxiosArgs, globalAxios, BASE_PATH, configuration)(axios, localVarOperationServerBasePath || basePath);
         },
         /**
-         * Return the newest reports first. Requires the bug_reports.view permission.
+         * List newest first. Requires bug_reports/view.
          * @summary List bug reports
          * @param {number} [limit] Page size (default 50, maximum 500)
          * @param {number} [offset] Number of reports to skip
@@ -2458,7 +2467,7 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
     const localVarFp = BugReportsApiFp(configuration)
     return {
         /**
-         * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+         * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
          * @summary Submit a bug report anonymously
          * @param {DtoCreateRequest} report Bug report
          * @param {*} [options] Override http request option.
@@ -2468,7 +2477,7 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
             return localVarFp.createAnonymousBugReport(report, options).then((request) => request(axios, basePath));
         },
         /**
-         * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
+         * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
          * @summary Submit a bug report
          * @param {DtoCreateRequest} report Bug report
          * @param {*} [options] Override http request option.
@@ -2478,7 +2487,7 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
             return localVarFp.createBugReport(report, options).then((request) => request(axios, basePath));
         },
         /**
-         * Return the full report including its diagnostic snapshot. Requires the bug_reports.view permission.
+         * Read report with diagnostics. Requires bug_reports/view.
          * @summary Get a bug report
          * @param {number} id Bug report ID
          * @param {*} [options] Override http request option.
@@ -2488,7 +2497,7 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
             return localVarFp.getBugReport(id, options).then((request) => request(axios, basePath));
         },
         /**
-         * Return the newest reports first. Requires the bug_reports.view permission.
+         * List newest first. Requires bug_reports/view.
          * @summary List bug reports
          * @param {number} [limit] Page size (default 50, maximum 500)
          * @param {number} [offset] Number of reports to skip
@@ -2506,7 +2515,7 @@ export const BugReportsApiFactory = function (configuration?: Configuration, bas
  */
 export class BugReportsApi extends BaseAPI {
     /**
-     * Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+     * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
      * @summary Submit a bug report anonymously
      * @param {DtoCreateRequest} report Bug report
      * @param {*} [options] Override http request option.
@@ -2517,7 +2526,7 @@ export class BugReportsApi extends BaseAPI {
     }
 
     /**
-     * Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
+     * Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
      * @summary Submit a bug report
      * @param {DtoCreateRequest} report Bug report
      * @param {*} [options] Override http request option.
@@ -2528,7 +2537,7 @@ export class BugReportsApi extends BaseAPI {
     }
 
     /**
-     * Return the full report including its diagnostic snapshot. Requires the bug_reports.view permission.
+     * Read report with diagnostics. Requires bug_reports/view.
      * @summary Get a bug report
      * @param {number} id Bug report ID
      * @param {*} [options] Override http request option.
@@ -2539,7 +2548,7 @@ export class BugReportsApi extends BaseAPI {
     }
 
     /**
-     * Return the newest reports first. Requires the bug_reports.view permission.
+     * List newest first. Requires bug_reports/view.
      * @summary List bug reports
      * @param {number} [limit] Page size (default 50, maximum 500)
      * @param {number} [offset] Number of reports to skip

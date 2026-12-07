@@ -143,9 +143,9 @@ func (a *App) Start() error {
 	srvCfg := a.cfg.HTTPServer
 	address := fmt.Sprintf(":%d", srvCfg.Port)
 	var listenConfig net.ListenConfig
-	listener, err := listenConfig.Listen(context.Background(), "tcp", address)
-	if err != nil {
-		return fmt.Errorf("listen on application port: %w", err)
+	listener, listenErr := listenConfig.Listen(context.Background(), "tcp", address)
+	if listenErr != nil {
+		return fmt.Errorf("listen on application port: %w", listenErr)
 	}
 
 	gin.SetMode(gin.ReleaseMode)

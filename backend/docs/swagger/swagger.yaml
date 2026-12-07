@@ -343,6 +343,7 @@ definitions:
         type: string
     type: object
   dto.CreateRequest:
+    description: Extra fields return HTTP 400.
     properties:
       client_report_id:
         format: uuid
@@ -639,6 +640,7 @@ definitions:
         type: string
     type: object
   dto.Diagnostics:
+    description: Extra fields in submissions return HTTP 400.
     properties:
       architecture:
         maxLength: 64
@@ -688,6 +690,7 @@ definitions:
     - schema
     type: object
   dto.Event:
+    description: Extra fields in submissions return HTTP 400.
     properties:
       at:
         type: integer
@@ -1103,6 +1106,7 @@ definitions:
         type: boolean
       author_id:
         type: integer
+        x-nullable: true
       author_name:
         type: string
       created_at:
@@ -1118,6 +1122,7 @@ definitions:
       steps:
         type: string
     required:
+    - author_id
     - created_at
     - description
     - diagnostics
@@ -1131,6 +1136,7 @@ definitions:
         type: boolean
       author_id:
         type: integer
+        x-nullable: true
       author_name:
         type: string
       created_at:
@@ -1142,6 +1148,7 @@ definitions:
       number:
         type: string
     required:
+    - author_id
     - created_at
     - description
     - id
@@ -2455,8 +2462,7 @@ paths:
       - AutoCreate
   /bug-reports:
     get:
-      description: Return the newest reports first. Requires the bug_reports.view
-        permission.
+      description: List newest first. Requires bug_reports/view.
       operationId: listBugReports
       parameters:
       - description: Page size (default 50, maximum 500)
@@ -2532,8 +2538,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Save a report for the authenticated account and return its receipt.
-        Repeating the same payload and client report ID returns the existing receipt.
+      description: Identical retries return the same receipt. Extra fields at any
+        depth return HTTP 400.
       operationId: createBugReport
       parameters:
       - description: Bug report
@@ -2628,8 +2634,7 @@ paths:
       - Bug reports
   /bug-reports/{id}:
     get:
-      description: Return the full report including its diagnostic snapshot. Requires
-        the bug_reports.view permission.
+      description: Read report with diagnostics. Requires bug_reports/view.
       operationId: getBugReport
       parameters:
       - description: Bug report ID
@@ -2705,8 +2710,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Save a report without an account. Repeating the same payload and
-        client report ID returns the existing anonymous receipt.
+      description: Identical retries return the same receipt. Extra fields at any
+        depth return HTTP 400.
       operationId: createAnonymousBugReport
       parameters:
       - description: Bug report

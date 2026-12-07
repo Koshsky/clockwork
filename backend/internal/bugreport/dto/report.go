@@ -3,6 +3,8 @@ package dto
 
 import "time"
 
+// CreateRequest is the payload for an authenticated or anonymous report.
+// @Description Extra fields return HTTP 400.
 type CreateRequest struct {
 	ClientReportID string       `json:"client_report_id" binding:"required" format:"uuid"`
 	Description    string       `json:"description"      binding:"required"               maxLength:"2000"`
@@ -10,6 +12,8 @@ type CreateRequest struct {
 	Diagnostics    *Diagnostics `json:"diagnostics"      binding:"required"`
 }
 
+// Diagnostics contains technical context captured by the client.
+// @Description Extra fields in submissions return HTTP 400.
 type Diagnostics struct {
 	Schema          int     `json:"schema"                     binding:"required" enums:"1"`
 	Platform        string  `json:"platform"                   binding:"required" enums:"web,desktop"`
@@ -25,6 +29,8 @@ type Diagnostics struct {
 	Events          []Event `json:"events"                                                                                                            maxItems:"50"`
 }
 
+// Event describes one diagnostic event.
+// @Description Extra fields in submissions return HTTP 400.
 type Event struct {
 	At        int64  `json:"at"                   binding:"required"`
 	Kind      string `json:"kind"                 binding:"required" enums:"error,navigation,action"`
@@ -44,7 +50,7 @@ type ReportSummary struct {
 	Receipt
 
 	Anonymous   bool      `json:"anonymous,omitempty"`
-	AuthorID    *int64    `json:"author_id"`
+	AuthorID    *int64    `json:"author_id"             binding:"required" extensions:"x-nullable"`
 	AuthorName  string    `json:"author_name,omitempty"`
 	CreatedAt   time.Time `json:"created_at"            binding:"required"`
 	Description string    `json:"description"           binding:"required"`

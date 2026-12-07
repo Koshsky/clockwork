@@ -1058,7 +1058,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Return the newest reports first. Requires the bug_reports.view permission.",
+                "description": "List newest first. Requires bug_reports/view.",
                 "produces": [
                     "application/json"
                 ],
@@ -1198,7 +1198,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.",
+                "description": "Identical retries return the same receipt. Extra fields at any depth return HTTP 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1377,7 +1377,7 @@ const docTemplate = `{
         },
         "/bug-reports/anonymous": {
             "post": {
-                "description": "Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.",
+                "description": "Identical retries return the same receipt. Extra fields at any depth return HTTP 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1579,7 +1579,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Return the full report including its diagnostic snapshot. Requires the bug_reports.view permission.",
+                "description": "Read report with diagnostics. Requires bug_reports/view.",
                 "produces": [
                     "application/json"
                 ],
@@ -8605,6 +8605,7 @@ const docTemplate = `{
             }
         },
         "dto.CreateRequest": {
+            "description": "Extra fields return HTTP 400.",
             "type": "object",
             "required": [
                 "client_report_id",
@@ -8993,6 +8994,7 @@ const docTemplate = `{
             }
         },
         "dto.Diagnostics": {
+            "description": "Extra fields in submissions return HTTP 400.",
             "type": "object",
             "required": [
                 "platform",
@@ -9060,6 +9062,7 @@ const docTemplate = `{
             }
         },
         "dto.Event": {
+            "description": "Extra fields in submissions return HTTP 400.",
             "type": "object",
             "required": [
                 "at",
@@ -9636,6 +9639,7 @@ const docTemplate = `{
         "dto.ReportDetail": {
             "type": "object",
             "required": [
+                "author_id",
                 "created_at",
                 "description",
                 "diagnostics",
@@ -9648,7 +9652,8 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "author_id": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "author_name": {
                     "type": "string"
@@ -9676,6 +9681,7 @@ const docTemplate = `{
         "dto.ReportSummary": {
             "type": "object",
             "required": [
+                "author_id",
                 "created_at",
                 "description",
                 "id",
@@ -9686,7 +9692,8 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "author_id": {
-                    "type": "integer"
+                    "type": "integer",
+                    "x-nullable": true
                 },
                 "author_name": {
                     "type": "string"

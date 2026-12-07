@@ -50,7 +50,7 @@ func NoStore(c *gin.Context) {
 // Create records a report from the authenticated user.
 //
 //	@Summary		Submit a bug report
-//	@Description	Save a report for the authenticated account and return its receipt. Repeating the same payload and client report ID returns the existing receipt.
+//	@Description	Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
 //	@ID				createBugReport
 //	@Tags			Bug reports
 //	@Security		ApiKeyAuth
@@ -82,7 +82,7 @@ func (h *Handler) Create(c *gin.Context) {
 // CreateAnonymous records a report without assigning an authenticated author.
 //
 //	@Summary		Submit a bug report anonymously
-//	@Description	Save a report without an account. Repeating the same payload and client report ID returns the existing anonymous receipt.
+//	@Description	Identical retries return the same receipt. Extra fields at any depth return HTTP 400.
 //	@ID				createAnonymousBugReport
 //	@Tags			Bug reports
 //	@Accept			json
@@ -179,7 +179,7 @@ func decodeReport(c *gin.Context) (dto.CreateRequest, error) {
 // List returns a page of bug reports to an authorized support user.
 //
 //	@Summary		List bug reports
-//	@Description	Return the newest reports first. Requires the bug_reports.view permission.
+//	@Description	List newest first. Requires bug_reports/view.
 //	@ID				listBugReports
 //	@Tags			Bug reports
 //	@Security		ApiKeyAuth
@@ -209,7 +209,7 @@ func (h *Handler) List(c *gin.Context) {
 // Get returns the full report to an authorized support user.
 //
 //	@Summary		Get a bug report
-//	@Description	Return the full report including its diagnostic snapshot. Requires the bug_reports.view permission.
+//	@Description	Read report with diagnostics. Requires bug_reports/view.
 //	@ID				getBugReport
 //	@Tags			Bug reports
 //	@Security		ApiKeyAuth

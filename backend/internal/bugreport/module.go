@@ -57,16 +57,21 @@ func ProvideModule(handler *delivery.Handler, limits *ratelimit.Provider, jwt co
 	}
 }
 
-func (m Module) RegisterPublicRoutes(r *gin.RouterGroup) {
+// AnonymousOriginGuard checks browser origin before either quota is charged.
+func AnonymousOriginGuard() gin.HandlerFunc {
 	origin := http.NewCrossOriginProtection()
-	r.POST(AnonymousPath, delivery.NoStore, func(c *gin.Context) {
+	return func(c *gin.Context) {
 		if err := origin.Check(c.Request); err != nil {
 			response.Forbidden(c, errors.CodeForbidden, "forbidden")
 			c.Abort()
 			return
 		}
 		c.Next()
-	}, m.guestLimit, m.handler.CreateAnonymous)
+	}
+}
+
+func (m Module) RegisterPublicRoutes(r *gin.RouterGroup) {
+	r.POST(AnonymousPath, delivery.NoStore, AnonymousOriginGuard(), m.guestLimit, m.handler.CreateAnonymous)
 }
 
 func (m Module) RegisterProtectedRoutes(r *gin.RouterGroup) {

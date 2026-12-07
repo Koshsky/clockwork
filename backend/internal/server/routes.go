@@ -60,12 +60,15 @@ func (a *App) registerRoutes(router *gin.Engine) {
 		}
 		return c.ClientIP()
 	})
+	guardAnonymousOrigin := bugreport.AnonymousOriginGuard()
 	api.Use(func(c *gin.Context) {
 		if c.FullPath() == guestRoute {
 			c.Header("Cache-Control", "no-store")
+			guardAnonymousOrigin(c)
+			return
 		}
-		publicLimit(c)
-	})
+		c.Next()
+	}, publicLimit)
 	// Audit capture for the public routes (only the /auth/* mutations are
 	// classified; everything else passes through untouched).
 	if a.auditMw != nil {

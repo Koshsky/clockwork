@@ -17,9 +17,9 @@ import (
 func TestStartRejectsAnOccupiedBusinessPort(t *testing.T) {
 	t.Parallel()
 	var listenConfig net.ListenConfig
-	occupied, err := listenConfig.Listen(t.Context(), "tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
+	occupied, listenErr := listenConfig.Listen(t.Context(), "tcp", ":0")
+	if listenErr != nil {
+		t.Fatal(listenErr)
 	}
 	t.Cleanup(func() { _ = occupied.Close() })
 	address, ok := occupied.Addr().(*net.TCPAddr)
