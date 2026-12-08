@@ -43,29 +43,3 @@ func TestErrorCodesDoNotFormatSensitiveErrors(t *testing.T) {
 		})
 	}
 }
-
-func TestDatabaseFailureDoesNotRetainRawCause(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"constraint", &pgconn.PgError{Code: "23514", Message: "secret row", Detail: "canary-secret"}, "DATABASE_SQLSTATE_23514"},
-		{"invalid SQLSTATE", &pgconn.PgError{Code: "a!/Z0", Detail: "canary-secret"}, "DATABASE_ERROR"},
-		{"connection", &pgconn.ConnectError{Config: &pgconn.Config{Host: "canary-host"}}, "DATABASE_CONNECTION_ERROR"},
-		{"timeout", fmt.Errorf("secret URL: %w", context.DeadlineExceeded), "TIMEOUT"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			const operation = "insert report"
-			failure := diagnostics.DatabaseFailure(operation, tc.err)
-			if code := diagnostics.ErrorCode(failure); code != tc.want {
-				t.Fatalf("diagnostic code = %q, want %q", code, tc.want)
-			}
-			if got := failure.Error(); got != operation+": "+tc.want || errors.Unwrap(failure) != nil {
-				t.Fatalf("failure did not discard its cause: %v", failure)
-			}
-		})
-	}
-}

@@ -85,7 +85,7 @@ func (p *OwnerProbe) descendant(ctx context.Context, res access.Resource, id, us
 	case access.ResourceMilestone, access.ResourceAssignment, access.ResourceState,
 		access.ResourceResource, access.ResourceWorker, access.ResourceComment,
 		access.ResourceUserCatalog, access.ResourceRBACConfig, access.ResourceUserAdmin,
-		access.ResourceStateAdmin, access.ResourceOrgStructure, access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
+		access.ResourceStateAdmin, access.ResourceOrgStructure, access.ResourceAudit, access.ResourceAutoCreate:
 		return false, nil
 	}
 	return false, nil
@@ -118,7 +118,7 @@ func (p *OwnerProbe) peer(ctx context.Context, target engine.Target, userID int6
 		access.ResourceState, access.ResourceResource, access.ResourceWorker,
 		access.ResourceComment, access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
+		access.ResourceAudit, access.ResourceAutoCreate:
 		return false, nil
 	}
 	return false, nil

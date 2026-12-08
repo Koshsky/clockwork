@@ -145,7 +145,3 @@ audit:
   # sync: true — send events synchronously (strict, slower); false (default) —
   # buffer and retry asynchronously without blocking the user request.
   sync: false
-
-# How long submitted bug reports stay in the support inbox.
-bug_reports:
-  retention_days: 30

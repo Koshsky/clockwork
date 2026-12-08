@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import BugReportDialog from './bugReports/BugReportDialog.vue'
+import BugReportLink from './bugReports/BugReportLink.vue'
 import NativeDiagnosticsPanel from './diagnostics/NativeDiagnosticsPanel.vue'
 import DiagnosticsPanel from './diagnostics/DiagnosticsPanel.vue'
 import { branding } from './branding'
@@ -46,7 +46,7 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(splashTimer) })
   <!-- Global right-side hint panel: any "?" button opens its page here -->
   <HintPanel />
   <RouterView />
-  <BugReportDialog v-if="ready" />
+  <BugReportLink v-if="ready" />
   <DiagnosticsPanel v-if="platformCapabilities.kind === 'web'" />
   <NativeDiagnosticsPanel v-else />
 </template>

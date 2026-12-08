@@ -4,12 +4,12 @@ No monitoring server is required. Start with the symptom, time and versions;
 never send passwords, cookies, `.env`, full profiles or database dumps as a
 technical error report.
 
-1. **User interface or saving problem.** Open the bug icon at the lower right and
-   submit a [bug report](bug-reports.md). Find it under **Admin → Bug reports** in
-   the web app. Reports from the sign-in screen are anonymous. A browser reload
-   clears web history. Electron keeps rotated local logs.
-2. **Find the server request.** Use the safe `X-Request-ID`, time and backend
-   version from that report to select the backend's JSON logs. In the managed
+1. **User interface or saving problem.** Open the bug icon at the lower right to
+   create a [GitHub issue](bug-reports.md). It works from the sign-in screen. A
+   browser reload clears web history. Electron keeps rotated local logs.
+2. **Find the server request.** Use the time and backend version to select the
+   backend's JSON logs. A local diagnostic preview can supply a request ID for
+   private correlation. In the managed
    layout the API service is `erp`:
 
    ```sh

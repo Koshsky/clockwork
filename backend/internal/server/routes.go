@@ -33,9 +33,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Koshsky/erp-backend/internal/bugreport"
-	"github.com/Koshsky/erp-backend/internal/middleware/ratelimit"
-
 	tracingmw "github.com/Koshsky/erp-backend/internal/middleware/tracing"
 	"github.com/Koshsky/erp-backend/internal/response"
 	"github.com/Koshsky/erp-backend/internal/userctx"
@@ -52,23 +49,7 @@ func (a *App) registerRoutes(router *gin.Engine) {
 	a.registerProbes(router)
 	api := router.Group("/api/v1")
 	api.Use(tracingmw.GinSpan(a.tracer, "middleware.ratelimit.public"))
-	guestRoute := api.BasePath() + bugreport.AnonymousPath
-	guestKey := ratelimit.PrivateClientKey("public-guest-bug-reports", a.cfg.JWT.SecretKey)
-	publicLimit := a.rateLimiter.FromConfigKeyed(a.cfg.RateLimit, func(c *gin.Context) string {
-		if c.FullPath() == guestRoute {
-			return guestKey(c)
-		}
-		return c.ClientIP()
-	})
-	guardAnonymousOrigin := bugreport.AnonymousOriginGuard()
-	api.Use(func(c *gin.Context) {
-		if c.FullPath() == guestRoute {
-			c.Header("Cache-Control", "no-store")
-			guardAnonymousOrigin(c)
-			return
-		}
-		c.Next()
-	}, publicLimit)
+	api.Use(a.rateLimiter.FromConfig(a.cfg.RateLimit))
 	// Audit capture for the public routes (only the /auth/* mutations are
 	// classified; everything else passes through untouched).
 	if a.auditMw != nil {

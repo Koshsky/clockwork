@@ -16,7 +16,6 @@ export default {
   autoCreate: 'Project template',
   statuses: 'Timesheet day types',
   permissions: 'Roles',
-  bugReports: 'Bug reports',
   audit: 'Audit log',
   system: 'System',
   queue: 'Change queue',

@@ -83,7 +83,6 @@ export const NAV_CATEGORIES: NavCategory[] = [
       { label: 'nav.autoCreate', to: '/auto-create', name: 'auto-create', perm: ['auto_create', 'update'], icon: 'wand-sparkles' },
       { label: 'nav.permissions', to: '/permissions', name: 'permissions', perm: ['rbac_config', 'update'], icon: 'file-key' },
       { label: 'nav.audit', to: '/audit', name: 'audit', perm: ['audit', 'view'], icon: 'notebook-text' },
-      { label: 'nav.bugReports', to: '/bug-reports', name: 'bug-reports', perm: ['bug_reports', 'view'], roles: [] },
     ],
   },
   {

@@ -18,7 +18,6 @@ test('web replacements resolve equivalent aliases, relative paths, extensions an
   for (const [source, importer] of [['@/offline/db', root + '/src/http.ts'], ['./offline/db', root + '/src/http.ts'], ['../offline/db.ts', root + '/src/platform/cacheStore.ts'], [root + '/src/offline/db.ts', root + '/src/App.vue?vue&type=script']]) assert.equal(rendererReplacement('web', root, source, importer), root + '/src/platform/build/web/db.ts')
   assert.equal(rendererReplacement('web', root, '@/offline/dbExtra', root + '/src/http.ts'), null)
   assert.equal(rendererReplacement('web', root, '@/offline/db.test.ts', root + '/src/http.ts'), null)
-  assert.equal(rendererReplacement('web', root, './native', root + '/src/bugReports/service.ts'), root + '/src/platform/build/web/nativeBugReports.ts')
 })
 test('Windows drive and path separators preserve exact replacement boundaries', async () => {
   const { rendererReplacement } = await composition
@@ -32,7 +31,7 @@ test('desktop and automatic development never replace native storage with web st
 })
 test('module graph gate rejects a real persistent engine in web and a web adapter in desktop', async () => {
   const { inspectRendererModules } = await composition
-  for (const source of ['bugReports/native', 'offline/db', 'offline/outbox', 'offline/desktopQueue', 'session/desktop', 'platform/desktop']) assert.throws(() => inspectRendererModules('web', root, [root + '/src/' + source + '.ts']))
+  for (const source of ['offline/db', 'offline/outbox', 'offline/desktopQueue', 'session/desktop', 'platform/desktop']) assert.throws(() => inspectRendererModules('web', root, [root + '/src/' + source + '.ts']))
   assert.throws(() => inspectRendererModules('desktop', root, [root + '/src/platform/build/web/outbox.ts']))
   assert.throws(() => inspectRendererModules('desktop', root, [root + '/src/platform/web.ts']))
   assert.throws(() => inspectRendererModules('web', root, [root + '/src/platform/build/desktop/context.ts']))

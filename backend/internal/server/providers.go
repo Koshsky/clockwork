@@ -5,7 +5,6 @@ import (
 	"github.com/Koshsky/erp-backend/internal/auth"
 	"github.com/Koshsky/erp-backend/internal/authz"
 	autocreate "github.com/Koshsky/erp-backend/internal/auto_create"
-	"github.com/Koshsky/erp-backend/internal/bugreport"
 	rbacMW "github.com/Koshsky/erp-backend/internal/middleware/rbac"
 	"github.com/Koshsky/erp-backend/internal/planning"
 	projectmgmt "github.com/Koshsky/erp-backend/internal/project_mgmt"
@@ -55,7 +54,6 @@ func ProvideModules(
 	autoCreate autocreate.Module,
 	authz authz.Module,
 	audit audit.Module,
-	bugReports bugreport.Module,
 ) []Module {
-	return []Module{auth, user, planning, project, timesheet, autoCreate, authz, audit, bugReports}
+	return []Module{auth, user, planning, project, timesheet, autoCreate, authz, audit}
 }

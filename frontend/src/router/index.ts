@@ -130,11 +130,6 @@ const router = createRouter({
           component: () => import('../views/AuditLogPage.vue'),
         },
         {
-          path: 'bug-reports',
-          name: 'bug-reports',
-          component: () => import('../views/BugReportsPage.vue'),
-        },
-        {
           path: 'profile',
           name: 'profile',
           component: () => import('../views/ProfilePage.vue'),

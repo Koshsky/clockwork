@@ -72,9 +72,9 @@ flowchart LR
   A --> D[(PostgreSQL)]
   A --> L[Local JSON logs and request ID]
   A --> J[(Existing audit Loki)]
-  U --> R[Bounded diagnostic snapshot]
-  R -->|explicit report submission| A
-  A -->|support web UI| O[Installation operator]
+  U -->|bug icon| R[Public diagnostic summary]
+  R --> GHI[GitHub issue draft]
+  GHI -->|user publishes| O[Installation operator]
   O --> L
   A -.->|explicit private scrape| P[Operator's Prometheus]
   A -.->|explicit sanitized OTLP export| T[Operator's trace backend]
@@ -83,13 +83,10 @@ flowchart LR
   X --> N[Owner-selected demo notifications]
 ```
 
-The [bug report form](bug-reports.md) attaches versions, controlled event codes,
-request IDs and limited device information. It submits to the current Clockwork
-server on user confirmation. Support users can read reports in the web interface.
-Diagnostics exclude credentials, raw URLs, request/response bodies and files.
-Web history stays in memory. Signed-in Electron reports can use the rotated
-local journal. Anonymous submissions exclude previous accounts and their
-diagnostic history. Account and server changes invalidate pending snapshots.
+The [GitHub issue draft](bug-reports.md) includes versions, controlled event codes
+and limited device information. The draft excludes credentials, request IDs,
+raw URLs, request/response bodies and files. Web history stays in memory.
+Electron's rotated local journal stays separate from the public draft.
 
 Optional endpoints are private and explicitly configured. Absence of a scraper,
 exporter receiver or Grafana must not affect startup, CRUD, navigation, PDF/printing

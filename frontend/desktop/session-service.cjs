@@ -3,7 +3,6 @@
 const { randomUUID } = require('node:crypto')
 const routes = require('./api-routes.json')
 const { bounded } = require('./protocol.cjs')
-const ANONYMOUS_REPORT_PATH = '/bug-reports/anonymous'
 
 function normalizeServer(value) {
   const url = new URL(value)
@@ -21,11 +20,7 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
   const status = () => ({ server, user: user && structuredClone(user), mode, persistent, offlineAvailable, needsLogin, contextId, revision, expiresAt: expiresAt(access || '') })
   function emit(identity = false) {
     revision++
-    if (identity) {
-      contextId = randomUUID()
-      for (const request of requests.values()) if (request.anonymous) request.controller.abort()
-      onIdentity(status())
-    }
+    if (identity) { contextId = randomUUID(); onIdentity(status()) }
     for (const listener of listeners) { try { listener(status()) } catch { /* Views cannot block the session owner. */ } }
   }
   function reset() {
@@ -48,9 +43,7 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       // No headers (in particular Set-Cookie) cross the process boundary.
       const text = await response.text()
       if (text.length > 8 * 1024 * 1024) throw new Error('SESSION_RESPONSE_LIMIT')
-      // Older backends can answer the report route with Gin's plaintext fallback.
-      const reportRouteMissing = method === 'POST' && [ANONYMOUS_REPORT_PATH, '/bug-reports'].includes(route) && [404, 405].includes(response.status)
-      const data = text && !reportRouteMissing ? JSON.parse(text) : null
+      const data = text ? JSON.parse(text) : null
       if (!bounded(data, 8 * 1024 * 1024)) throw new Error('SESSION_RESPONSE_LIMIT')
       try {
         if (response.status >= 400) observe({ response: { status: response.status, data: { error: { code: data?.error?.code } } } }, { request_id: response.headers?.get('X-Request-ID') }, 'observed')
@@ -158,28 +151,9 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       if (!server) return false
       try { return (await wire(server, '/health', 'GET')).status < 500 } catch { return false }
     },
-    async sendAnonymousReport(owner, request, isDocumentCurrent) {
-      const base = request.server, own = epoch
-      const current = () => !stopped && own === epoch && mode === 'signedOut' &&
-        base && server === base && contextId === request.contextId && isDocumentCurrent()
-      if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
-      if (requests.size >= 64) throw new Error('SESSION_BUSY')
-      const requestId = randomUUID()
-      const controller = new AbortController()
-      requests.set(requestId, { owner, controller, abortOnDetach: true, anonymous: true })
-      try {
-        const headers = { 'Accept-Language': request.locale === 'en' ? 'en' : 'ru' }
-        const result = await wire(base, ANONYMOUS_REPORT_PATH, 'POST', request.body, headers, controller.signal)
-        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
-        return result
-      } catch (error) {
-        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
-        throw error
-      } finally { requests.delete(requestId) }
-    },
     async api(owner, request, internal = {}) {
       const route = routes.find(item => item.operation === request.operation)
-      if (!route || route.path === ANONYMOUS_REPORT_PATH) throw new Error('SESSION_INVALID_REQUEST')
+      if (!route) throw new Error('SESSION_INVALID_REQUEST')
       if (request.contextId !== contextId) throw new Error('SESSION_CONTEXT_CHANGED')
       if (!server || !user || mode === 'signedOut') return { status: 401, data: { error: { code: 'UNAUTHORIZED' } } }
       if (interceptApi && !internal.bypassQueue) return interceptApi(request, options => this.api(owner, request, { bypassQueue: true, ...options }))
@@ -202,28 +176,26 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
       if (search.size) pathname += '?' + search
       if (request.key != null && (typeof request.key !== 'string' || !/^[\w:.-]{1,200}$/.test(request.key))) throw new Error('SESSION_INVALID_KEY')
       const base = server, own = epoch, controller = new AbortController(), read = route.method === 'GET'
-      const current = () => own === epoch && request.contextId === contextId && (!internal.isCurrent || internal.isCurrent())
-      requests.set(request.requestId, { owner, controller, read, abortOnDetach: internal.abortOnDetach })
+      requests.set(request.requestId, { owner, controller, read })
       try {
         if (!access || expiresAt(access) <= now()) await renew()
-        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
+        if (own !== epoch) throw new Error('SESSION_CONTEXT_CHANGED')
         if (!access) return { status: 401, data: { error: { code: 'UNAUTHORIZED' } } }
         const headers = () => ({ Authorization: `Bearer ${access}`, 'Accept-Language': request.locale === 'en' ? 'en' : 'ru', ...(request.key ? { 'Idempotency-Key': request.key } : {}), ...(request.operationId ? { 'Operation-Id': request.operationId } : {}), ...(internal.revisionProtocol ? { 'Revision-Protocol': '1' } : {}), ...(request.viewUser ? { 'X-View-User-ID': String(request.viewUser) } : {}) })
         const sent = access
         let result = await wire(base, pathname, route.method, request.body, headers(), controller.signal)
         if (result.status === 401) {
-          if (internal.isCurrent && !current()) throw new Error('SESSION_CONTEXT_CHANGED')
           if (access === sent) await renew()
-          if (current() && access && access !== sent) result = await wire(base, pathname, route.method, request.body, headers(), controller.signal)
+          if (own === epoch && access && access !== sent) result = await wire(base, pathname, route.method, request.body, headers(), controller.signal)
         }
-        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
+        if (own !== epoch || request.contextId !== contextId) throw new Error('SESSION_CONTEXT_CHANGED')
         return result
       } catch (error) {
-        if (!current()) throw new Error('SESSION_CONTEXT_CHANGED')
+        if (own !== epoch || request.contextId !== contextId) throw new Error('SESSION_CONTEXT_CHANGED')
         throw error
       } finally { requests.delete(request.requestId) }
     },
-    detach(owner) { for (const request of requests.values()) if (request.owner === owner && (request.read || request.abortOnDetach)) request.controller.abort() },
+    detach(owner) { for (const request of requests.values()) if (request.owner === owner && request.read) request.controller.abort() },
     cancel(owner, id) { const request = requests.get(id); if (request?.owner === owner && request.read) request.controller.abort() },
     tick() { if (mode !== 'signedOut' && !needsLogin && expiresAt(access || '') - now() <= 120000) return renew(); return Promise.resolve(status()) },
     stop() { stopped = true; reset(); listeners.clear() },

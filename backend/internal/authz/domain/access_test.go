@@ -18,7 +18,6 @@ func TestResourceValues(t *testing.T) {
 		domain.ResourceUserCatalog, domain.ResourceRBACConfig, domain.ResourceUserAdmin,
 		domain.ResourceStateAdmin, domain.ResourceOrgStructure, domain.ResourceAudit,
 		domain.ResourceAutoCreate,
-		domain.ResourceBugReports,
 	}
 	for value, resource := range resources {
 		if int(resource) != value {

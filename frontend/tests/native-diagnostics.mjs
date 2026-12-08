@@ -34,9 +34,12 @@ try {
   await app.evaluate((_, api) => globalThis.sessionFixture.selectServer(api), base + '/api/v1')
   await page.goto(base + '/login')
   await expect(page.getByRole('button', { name: 'Diagnostics', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Report a bug', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Report a bug' }).locator('textarea')).toHaveCount(2)
-  await page.keyboard.press('Escape')
+  const reportLink = page.getByRole('link', { name: 'Report a bug', exact: true })
+  await expect(reportLink).toHaveAttribute('target', '_blank')
+  const issueURL = new URL(await reportLink.getAttribute('href'))
+  expect(issueURL.origin + issueURL.pathname).toBe('https://github.com/Koshsky/clockwork/issues/new')
+  expect(issueURL.searchParams.get('body')).toContain('##')
+  expect(await page.evaluate(() => Object.hasOwn(window.erpDesktop, 'bugReports'))).toBe(false)
   await app.evaluate(() => {
     globalThis.diagnosticJournalFixture.record('main', 'diagnostic', { response: { status: 403, data: { error: { code: 'FORBIDDEN', message: 'private-canary' } } }, config: { headers: { Authorization: 'private-canary' } } }, {}, 'failed')
   })
@@ -58,6 +61,7 @@ try {
     globalThis.attachSessionFixture(win.webContents); void win.loadURL(options.url)
   }, { preload: path.join(root, 'desktop/preload.js'), url: base + '/login' })
   const other = await otherWindow
+  await expect(other.getByRole('link', { name: 'Report a bug', exact: true })).toBeVisible()
   await openNativeDiagnostics(other)
   await expect(other.getByRole('dialog', { name: 'Diagnostics' }).locator('textarea')).toHaveValue(preview)
   await app.evaluate(() => globalThis.sessionFixture.selectServer('http://127.0.0.1:9/api/v1'))

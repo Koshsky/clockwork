@@ -1,7 +1,7 @@
 # Local Electron diagnostics
 
-The [bug report form](bug-reports.md) is the user entry point and uses data from
-the native journal. The isolated renderer test also exercises the local bundle
+The [GitHub issue shortcut](bug-reports.md) opens a draft in the system browser.
+The isolated renderer test exercises the local bundle
 preview and saving through the native file chooser. The bundle can be prepared
 without a backend connection. Saving writes the exact preview to a new file.
 
@@ -50,9 +50,8 @@ outcome counters reset with the session/process; SQLite remains authoritative.
   A worker failure is recorded safely; the existing storage recovery flow is
   unchanged. An interrupted JSONL tail is ignored rather than exported raw.
 
-The bug report form attaches a bounded selection from the local journal and sends
-it to the current Clockwork server after confirmation. The native bundle stays on
-the device until the user shares it.
+The GitHub issue draft uses a short public summary. The full native bundle stays
+on the device until the user shares it.
 
 ## Reproducing checks
 

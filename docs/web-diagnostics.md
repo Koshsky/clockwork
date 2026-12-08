@@ -6,12 +6,10 @@ external SDK, telemetry endpoint, monitoring stack or browser offline engine.
 
 ## Browser history
 
-The lower-right bug icon opens the [bug report form](bug-reports.md) before and
-after sign-in. Signed-out submissions are anonymous.
-The form uses the local error history, which includes known frontend and backend
-versions, recent error categories, controlled codes and server request IDs.
-The browser test opens the standalone preview programmatically to verify the
-same history and its limits.
+The lower-right bug icon opens a [GitHub issue draft](bug-reports.md) before and
+after sign-in. The draft includes known versions and a short selection of error
+codes. Request IDs stay in the local diagnostic preview. The browser test opens
+this preview programmatically to verify history and its limits.
 
 Opening the panel explicitly uses the existing public `/api/v1/about` read to
 look up the backend version. That sends no report or history. The panel remains
@@ -82,9 +80,9 @@ show a success result in another session. Tabs keep separate histories; no
 credentials, report or error objects are broadcast or persisted for diagnostics.
 Records returned for copying are detached from the internal history.
 
-There is no new third-party recipient, configurable export URL or automatic
-opt-in transport. Source-map publication and CSP are unchanged; no inline script,
-`eval`, blob-worker or extra `connect-src` permission is added for reporting.
+A click opens the fixed Clockwork GitHub Issues URL with the public summary.
+Source-map publication and CSP are unchanged; no inline script, `eval`,
+blob-worker or extra `connect-src` permission is added for reporting.
 Future O09 can reuse the same allowlisted diagnostic payload, with separate native
 storage, rotation and export rules rather than sharing this web memory store.
 

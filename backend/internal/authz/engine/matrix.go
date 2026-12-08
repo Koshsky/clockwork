@@ -61,7 +61,6 @@ const (
 	resOrgStructure = "org_structure"
 	resAudit        = "audit"
 	resAutoCreate   = "auto_create"
-	resBugReports   = "bug_reports"
 )
 
 // String action codes.
@@ -197,7 +196,7 @@ func ActionApplicable(res access.Resource, action Action) bool {
 		return action == ActionUpdate
 	case access.ResourceAutoCreate:
 		return action == ActionView || action == ActionUpdate
-	case access.ResourceUserCatalog, access.ResourceOrgStructure, access.ResourceAudit, access.ResourceBugReports:
+	case access.ResourceUserCatalog, access.ResourceOrgStructure, access.ResourceAudit:
 		return action == ActionView
 	case access.ResourceProject, access.ResourceProcess, access.ResourceTask, access.ResourceMilestone,
 		access.ResourceAssignment, access.ResourceState, access.ResourceResource, access.ResourceWorker,
@@ -284,7 +283,6 @@ var resourceNames = map[access.Resource]string{
 	access.ResourceOrgStructure: resOrgStructure,
 	access.ResourceAudit:        resAudit,
 	access.ResourceAutoCreate:   resAutoCreate,
-	access.ResourceBugReports:   resBugReports,
 }
 
 //nolint:gochecknoglobals // action codex

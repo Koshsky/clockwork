@@ -230,9 +230,6 @@ func TestLocalOutcomesAndAuditExportUseOnlyControlledBoundedLabels(t *testing.T)
 	diagnostics.Record(ctx, nil, diagnostics.Durable, diagnostics.Accepted, nil)
 	diagnostics.Record(ctx, nil, diagnostics.Durable, diagnostics.Replayed, nil)
 	diagnostics.Record(ctx, nil, diagnostics.Receipt, diagnostics.Confirmed, nil)
-	diagnostics.Record(ctx, nil, diagnostics.BugReport, diagnostics.Accepted, nil)
-	diagnostics.Record(ctx, nil, diagnostics.BugReport, diagnostics.Rejected, nil)
-	m.ObserveBugReportCleanup(50 * time.Millisecond)
 	m.AttachOutcomes(counts)
 	m.AttachAudit(func() diagnostics.AuditStatus {
 		return diagnostics.AuditStatus{
@@ -244,13 +241,9 @@ func TestLocalOutcomesAndAuditExportUseOnlyControlledBoundedLabels(t *testing.T)
 		}
 	})
 	values := scrape(t, m)
-	if sumCounters(values["clockwork_outcomes_total"]) != 5 ||
-		len(values["clockwork_outcomes_total"].GetMetric()) != 5 {
-		t.Fatal("bounded diagnostics outcomes were lost or merged")
-	}
-	histogram := values["clockwork_bug_report_cleanup_duration_seconds"].GetMetric()
-	if len(histogram) != 1 || histogram[0].GetHistogram().GetSampleCount() != 1 || len(histogram[0].GetLabel()) != 0 {
-		t.Fatal("retention histogram missing or carries an unexpected label")
+	if sumCounters(values["clockwork_outcomes_total"]) != 3 ||
+		len(values["clockwork_outcomes_total"].GetMetric()) != 3 {
+		t.Fatal("replay/receipt outcomes were lost or merged into accepted")
 	}
 	if len(values["clockwork_audit_pending"].GetMetric()) != 2 ||
 		sumCounters(values["clockwork_audit_retries_total"]) != 2 {
