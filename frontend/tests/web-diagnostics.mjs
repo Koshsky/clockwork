@@ -31,24 +31,20 @@ try {
   const access = 'fixture.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url') + '.fixture'
   const permissions = ['project', 'process', 'task', 'resource', 'assignment', 'milestone', 'worker', 'user'].flatMap(resource => ['view', 'create', 'update', 'delete'].map(action => ({ resource, action, scope: 'all' })))
   const requests = [], foreign = [], violations = [], errors = []
-  const anonymousSubmissions = []
   const rejectedLogin = Promise.withResolvers()
-  const anonymousPath = '/api/v1/bug-reports/anonymous'
+  const issuePage = 'https://github.com/Koshsky/clockwork/issues/new'
+  await context.route('https://github.com/**', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><title>GitHub fixture</title>',
+  }))
   context.on('request', request => {
     const url = new URL(request.url())
-    if (url.origin !== base && !['data:', 'blob:'].includes(url.protocol)) foreign.push(url.origin)
+    if (url.origin !== base && !['data:', 'blob:'].includes(url.protocol)) foreign.push(url.origin + url.pathname)
     if (url.pathname.startsWith('/api/')) requests.push(url.pathname)
   })
   await context.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url()), name = url.pathname
     let data = {}, status = 200
-    if (name === anonymousPath && route.request().method() === 'POST') {
-      const { authorization, cookie } = await route.request().allHeaders()
-      anonymousSubmissions.push({ authorization, cookie, body: route.request().postDataJSON() })
-      if (anonymousSubmissions.length === 1) return route.abort('failed')
-      data = { id: 42, number: 'CW-42' }
-    }
-    else if (name.endsWith('/auth/login')) {
+    if (name.endsWith('/auth/login')) {
       if (route.request().postDataJSON()?.username === 'login-canary') {
         await rejectedLogin.promise
         status = 401
@@ -81,7 +77,7 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   const response = await page.goto(base + '/login')
   expect(response.headers()['content-security-policy']).toBe(webPolicy)
-  const launcher = page.getByRole('button', { name: 'Сообщить об ошибке', exact: true })
+  const launcher = page.getByRole('link', { name: 'Сообщить об ошибке', exact: true })
   await expect(launcher).toBeVisible()
   await expect(launcher).toHaveText('')
   await expect(page.getByRole('button', { name: 'Диагностика', exact: true })).toHaveCount(0)
@@ -93,41 +89,39 @@ try {
   await username.fill('login-canary')
   await password.fill('private-canary')
   await context.addCookies([{ name: 'guest-cookie-canary', value: 'absent', url: base, httpOnly: true }])
-  await launcher.press('Enter')
-  const bugReport = page.getByRole('dialog', { name: 'Сообщить об ошибке' })
-  await bugReport.locator('textarea').first().fill('Discard this guest draft')
-  await page.keyboard.press('Escape')
+  async function openIssue(activate) {
+    const request = context.waitForEvent('request', candidate => candidate.url().startsWith(issuePage + '?'))
+    const popup = context.waitForEvent('page')
+    await activate()
+    const [opened, outgoing] = await Promise.all([popup, request])
+    await opened.waitForLoadState()
+    expect(await opened.evaluate(() => window.opener)).toBeNull()
+    const { authorization, cookie, referer } = await outgoing.allHeaders()
+    expect([authorization, cookie, referer]).toEqual([undefined, undefined, undefined])
+    await opened.close()
+    const url = new URL(outgoing.url())
+    expect(url.origin + url.pathname).toBe(issuePage)
+    expect(url.searchParams.get('title')).toBe('Ошибка в Clockwork')
+    const body = url.searchParams.get('body')
+    expect(body).toContain('Шаги воспроизведения')
+    expect(body).toContain('Диагностика')
+    expect(body).toContain(`- Clockwork: ${readVersion()}`)
+    expect(body).not.toMatch(/login-canary|private-canary|guest-cookie-canary|a{32}|api\/v1|Canary/)
+    return body
+  }
   const loginRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/v1/auth/login')
   const loginButton = page.locator('.lp-btn')
   await loginButton.click()
   await loginRequest
   try {
-    await launcher.press('Enter')
-    await expect(bugReport.locator('textarea').first()).toHaveValue('')
+    const pending = await openIssue(() => launcher.press('Enter'))
+    expect(pending).not.toContain('HTTP 401')
   } finally {
     rejectedLogin.resolve()
   }
   await expect(loginButton).toBeEnabled()
-  const description = 'Не открывается экран входа'
-  const steps = 'Открыть страницу входа'
-  await bugReport.locator('textarea').nth(0).fill(description)
-  await bugReport.locator('textarea').nth(1).fill(steps)
-  expect(anonymousSubmissions).toHaveLength(0)
-  await bugReport.getByRole('button', { name: 'Отправить баг-репорт' }).click()
-  await bugReport.getByRole('button', { name: 'Повторить отправку' }).click()
-  await expect(bugReport).toContainText('CW-42')
-  expect(anonymousSubmissions).toHaveLength(2)
-  expect(anonymousSubmissions[1]).toEqual(anonymousSubmissions[0])
-  const { authorization, cookie, body } = anonymousSubmissions[0]
-  expect(authorization).toBeUndefined()
-  expect(cookie).toBeUndefined()
-  expect(body.client_report_id).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
-  expect(anonymousSubmissions[1].body.client_report_id).toBe(body.client_report_id)
-  expect(body).toMatchObject({ description, steps, diagnostics: { schema: 1, platform: 'web', backend_version: '1.6.0' } })
-  expect(body.diagnostics.events).toContainEqual(expect.objectContaining({ kind: 'error', status: 401 }))
-  expect(JSON.stringify(body)).not.toMatch(/login-canary|private-canary|guest-cookie-canary/)
-  await page.keyboard.press('Escape')
-  await expect(launcher).toBeFocused()
+  await expect.poll(async () => new URL(await launcher.getAttribute('href')).searchParams.get('body')).toContain('HTTP 401')
+  expect(await openIssue(() => launcher.click())).toContain('`unauthorized` (HTTP 401)')
   await page.evaluate(async () => (await import('/src/diagnostics/web.ts')).openDiagnostics())
   await expect(page.locator('[role=dialog]')).toBeVisible()
   await expect.poll(() => page.locator('#web-diagnostic-report').inputValue()).toContain('1.6.0')
@@ -170,9 +164,10 @@ try {
     void Promise.reject(new Error('intentional-private-canary'))
   })
   await expect.poll(() => page.evaluate(() => window.fixtureDiagnostics.webDiagnostics.snapshot().records.map(item => item.kind))).toContain('promise')
-  await launcher.click()
-  await expect(bugReport.locator('textarea')).toHaveCount(2)
-  await page.keyboard.press('Escape')
+  const issueBody = await openIssue(() => launcher.click())
+  expect(issueBody).toContain('`server_error` (HTTP 503)')
+  expect(issueBody).toContain('`network_or_cors`')
+  expect(issueBody).not.toContain('HTTP 401')
   // Exercise the standalone local collector independently of the reporter.
   await page.evaluate(() => window.fixtureDiagnostics.openDiagnostics())
   const report = JSON.parse(await page.locator('#web-diagnostic-report').inputValue())
@@ -262,10 +257,10 @@ try {
   await sibling.evaluate(async () => (await import('/src/sessionSync.ts')).advanceSessionEpoch())
   await expect(page.locator('[role=dialog]')).toHaveCount(0)
   expect(await page.evaluate(() => window.fixtureDiagnostics.webDiagnostics.snapshot().records)).toEqual([])
-  expect(foreign).toEqual([]); expect(violations).toEqual([])
+  expect(foreign).toEqual([issuePage, issuePage, issuePage]); expect(violations).toEqual([])
   expect(errors.filter(error => error !== 'intentional-private-canary')).toEqual([])
-  expect(requests.filter(p => /telemetry|diagnostic|report/.test(p))).toEqual([anonymousPath, anonymousPath])
-  console.log('PASS web diagnostics: anonymous report and retry without credentials, actual HTTP errors and request ID, promise/chunk hooks, isolated tabs, Gantt/PDF/print, offline/recovery and cross-tab epoch reset; no background upload')
+  expect(requests.filter(p => /telemetry|diagnostic|report/.test(p))).toEqual([])
+  console.log('PASS web diagnostics: public GitHub issue with bounded diagnostics before and after sign-in, actual HTTP errors and private request ID, promise/chunk hooks, isolated tabs, Gantt/PDF/print, offline/recovery and cross-tab epoch reset; no background upload')
 } finally {
   await browser?.close()
   await server.close()

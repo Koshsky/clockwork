@@ -167,13 +167,6 @@ function createDiagnostics({ directory, version, now = Date.now, monotonic = () 
       delivery: { active_ms_current_session: activeMs, suspended: pausedAt != null, last_duration_ms: lastDurationMs, outcomes: { ...outcomes } }, records }
   }
   return { record, setContext, beginDelivery, report, flush,
-    recentSnapshot() {
-      return {
-        frontend_version: diagnosticEvent('diagnostic', null, { version }).version,
-        backend_version: backendVersion,
-        records: memory.slice(),
-      }
-    },
     bind(source, event) { const own = generation; return (error, metadata, outcome) => record(source, event, error, metadata, outcome, own) },
     rememberBackendVersion(value, expected) { if (expected !== generation) return; backendVersion = diagnosticEvent('diagnostic', null, { version: typeof value === 'string' ? value.replace(/^v/, '') : undefined }).version },
     contextToken: () => generation,

@@ -14,9 +14,6 @@ function createDesktopIpc({ ipcMain, service, origin, session, queue, diagnostic
     return isApplicationDocument(event.senderFrame.url, origin) ? window : null
   }
   const diagnosticIpc = diagnostics ? require('./diagnostics-ipc.cjs').createDiagnosticsIpc({ ipcMain, trusted, session, service, ...diagnostics }) : null
-  const bugReportsIpc = session && diagnostics
-    ? require('./bug-reports.cjs').createBugReportsIpc({ ipcMain, trusted, session, journal: diagnostics.journal, version: diagnostics.version })
-    : null
   const send = window => {
     if (!window.subscription || window.awaiting != null || window.contents.isDestroyed()) return
     const state = service.status()
@@ -94,7 +91,6 @@ function createDesktopIpc({ ipcMain, service, origin, session, queue, diagnostic
     windows.set(contents.id, window)
     const leaveDocument = () => {
       diagnosticIpc?.detach(contents.id)
-      bugReportsIpc?.detach(contents.id)
       session?.detach(contents.id + ':' + window.document)
       service.detach(contents.id + ':' + window.document)
       window.sessionAwaiting = null; window.sessionDirty = false
@@ -117,7 +113,6 @@ function createDesktopIpc({ ipcMain, service, origin, session, queue, diagnostic
     if (disposed) return
     disposed = true
     diagnosticIpc?.dispose()
-    bugReportsIpc?.dispose()
     unsubscribeService()
     unsubscribeSession?.()
     if (session) ipcMain.removeHandler(sessionIpc.CHANNEL)

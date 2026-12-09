@@ -18,7 +18,6 @@ import (
 
 	"github.com/Koshsky/erp-backend/internal/audit"
 	authzService "github.com/Koshsky/erp-backend/internal/authz/service"
-	bugreportService "github.com/Koshsky/erp-backend/internal/bugreport/service"
 	"github.com/Koshsky/erp-backend/internal/config"
 	"github.com/Koshsky/erp-backend/internal/diagnostics"
 	idempotencypkg "github.com/Koshsky/erp-backend/internal/idempotency"
@@ -36,7 +35,10 @@ import (
 )
 
 const (
-	requestPanicKey = "server.request_panicked"
+	requestPanicKey           = "server.request_panicked"
+	defaultServerStartTimeout = 5 * time.Second
+	defaultDialTimeout        = 1 * time.Second
+	defaultPollInterval       = 100 * time.Millisecond
 	// bootstrapTimeout bounds the first-launch administrator bootstrap (one
 	// lookup plus one insert): a hung database must not block startup forever.
 	bootstrapTimeout = 10 * time.Second
@@ -58,7 +60,6 @@ type App struct {
 	tracer      *tracingpkg.Tracer
 	idemMw      *idempotencypkg.Middleware
 	auditMw     *audit.Middleware
-	retention   *bugreportService.Retention
 	policyStore *authzService.PolicyStore
 	userSvc     *userservice.UserService
 	modules     []Module
@@ -76,7 +77,6 @@ func New(
 	tracer *tracingpkg.Tracer,
 	idemMw *idempotencypkg.Middleware,
 	auditMw *audit.Middleware,
-	bugRetention *bugreportService.Retention,
 	policyStore *authzService.PolicyStore,
 	userSvc *userservice.UserService,
 	redisClient *redis.Client,
@@ -105,7 +105,6 @@ func New(
 		tracer:      tracer,
 		idemMw:      idemMw,
 		auditMw:     auditMw,
-		retention:   bugRetention,
 		policyStore: policyStore,
 		userSvc:     userSvc,
 		modules:     modules,
@@ -138,14 +137,6 @@ func (a *App) Start() error {
 	// store starts so the published snapshot already knows the new principal.
 	if err := a.ensureAdmin(); err != nil {
 		return fmt.Errorf("admin bootstrap: %w", err)
-	}
-
-	srvCfg := a.cfg.HTTPServer
-	address := fmt.Sprintf(":%d", srvCfg.Port)
-	var listenConfig net.ListenConfig
-	listener, listenErr := listenConfig.Listen(context.Background(), "tcp", address)
-	if listenErr != nil {
-		return fmt.Errorf("listen on application port: %w", listenErr)
 	}
 
 	gin.SetMode(gin.ReleaseMode)
@@ -203,8 +194,9 @@ func (a *App) Start() error {
 	a.prepareMetrics(router)
 
 	// Create HTTP server with configurable settings
+	srvCfg := a.cfg.HTTPServer
 	a.httpServer = &http.Server{
-		Addr:         address,
+		Addr:         fmt.Sprintf(":%d", srvCfg.Port),
 		Handler:      router,
 		ReadTimeout:  time.Duration(srvCfg.ReadTimeout),
 		WriteTimeout: time.Duration(srvCfg.WriteTimeout),
@@ -215,16 +207,16 @@ func (a *App) Start() error {
 		a.logger.Info("starting HTTP server",
 			"port", srvCfg.Port,
 		)
-		if err := a.httpServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+		if err := a.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			a.logger.Error("HTTP server error", "error", err)
 		}
 	}()
 
+	if err := a.waitForServer(defaultServerStartTimeout); err != nil {
+		return fmt.Errorf("server failed to start: %w", err)
+	}
 	// Bind diagnostics only after the business API owns its port.
 	a.startMetrics()
-	if a.retention != nil {
-		a.retention.Start()
-	}
 	a.logger.Info("HTTP server ready", "port", srvCfg.Port)
 	return nil
 }
@@ -245,6 +237,33 @@ func (a *App) startMetrics() {
 	}
 }
 
+func (a *App) waitForServer(timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	addr := fmt.Sprintf("localhost:%d", a.cfg.HTTPServer.Port)
+
+	dialer := &net.Dialer{
+		Timeout: defaultDialTimeout,
+	}
+
+	for {
+		conn, err := dialer.DialContext(ctx, "tcp", addr)
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("timeout waiting for server: %w", ctx.Err())
+		default:
+		}
+
+		time.Sleep(defaultPollInterval)
+	}
+}
+
 func (a *App) Stop(ctx context.Context) error {
 	if err := a.metrics.Stop(ctx); err != nil {
 		a.logger.WarnContext(ctx, "metrics shutdown failed", "error", err)
@@ -254,9 +273,6 @@ func (a *App) Stop(ctx context.Context) error {
 	}
 	if a.auditMw != nil {
 		a.auditMw.Stop(ctx)
-	}
-	if a.retention != nil {
-		a.retention.Stop(ctx)
 	}
 	if a.pool != nil {
 		a.pool.Close()

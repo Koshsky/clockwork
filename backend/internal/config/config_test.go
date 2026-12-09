@@ -19,20 +19,6 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-func TestLoadRejectsInvalidBugReportRetention(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://test")
-	t.Setenv("JWT_SECRET_KEY", "12345678901234567890123456789012")
-
-	for _, days := range []string{"-1", "0", "3651"} {
-		t.Run(days, func(t *testing.T) {
-			t.Setenv("CONFIG_PATH", writeConfig(t, "bug_reports:\n  retention_days: "+days+"\n"))
-			if _, err := config.Load(); err == nil || !strings.Contains(err.Error(), "bug_reports.retention_days") {
-				t.Fatalf("Load() error = %v, want invalid retention period", err)
-			}
-		})
-	}
-}
-
 // TestLoadRejectsInvalidRateLimit guards against the silent-disable/hard-block
 // misconfigurations (I9): an enabled rate limit with requests_per_second <= 0
 // or burst <= 0 must fail startup with a clear error instead of silently

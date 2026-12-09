@@ -19,7 +19,7 @@ func TestBuildMatrixCells(t *testing.T) {
 	cells := buildMatrixCells(tags, engine.DefaultMatrix())
 
 	applicable := 0
-	for res := access.ResourceProject; res <= access.ResourceBugReports; res++ {
+	for res := access.ResourceProject; res <= access.ResourceAutoCreate; res++ {
 		for act := engine.ActionView; act <= engine.ActionPrioritize; act++ {
 			if engine.ActionApplicable(res, act) {
 				applicable++

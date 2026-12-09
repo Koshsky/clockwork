@@ -15,7 +15,7 @@ function verifyRenderer(directory, target, version = readVersion()) {
   if (!metadata.modules.includes(runtime)) throw new Error('Renderer runtime is missing')
   if (target === 'web') {
     if (metadata.modules.some(file => file.startsWith('src/platform/build/desktop/'))) throw new Error('Desktop replacement in web renderer')
-    for (const file of ['src/bugReports/native.ts', 'src/offline/db.ts', 'src/offline/outbox.ts', 'src/offline/desktopQueue.ts', 'src/offline/session.ts', 'src/offline/nativeEvents.ts', 'src/session/desktop.ts', 'src/platform/desktop.ts', 'src/store/data/applicationPorts.ts']) if (metadata.modules.includes(file)) throw new Error('Desktop engine in web renderer: ' + file)
+    for (const file of ['src/offline/db.ts', 'src/offline/outbox.ts', 'src/offline/desktopQueue.ts', 'src/offline/session.ts', 'src/offline/nativeEvents.ts', 'src/session/desktop.ts', 'src/platform/desktop.ts', 'src/store/data/applicationPorts.ts']) if (metadata.modules.includes(file)) throw new Error('Desktop engine in web renderer: ' + file)
   } else if (metadata.modules.some(file => file.startsWith('src/platform/build/web/') || file === 'src/platform/web.ts')) throw new Error('Web replacement in desktop renderer')
   for (const asset of manifest.assets || []) if (typeof asset !== 'string' || !asset.startsWith('/assets/') || !relative(asset.slice(1)) || !fs.statSync(path.join(directory, asset.slice(1))).isFile()) throw new Error('Invalid renderer asset manifest')
   if (!fs.statSync(path.join(directory, 'index.html')).isFile()) throw new Error('Renderer HTML is missing')

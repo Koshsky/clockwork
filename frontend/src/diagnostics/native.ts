@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { desktopSessionState } from '@/session/desktop'
 import { diagnosticEvent } from '@/domain/diagnostics'
-import type { WebDiagnosticKind } from './history'
+import { createWebDiagnosticHistory, type WebDiagnosticKind } from './history'
 
 export interface NativeDiagnosticReport {
   schema: number
@@ -22,6 +22,15 @@ export const nativeDiagnosticReport = ref<NativeDiagnosticReport | null>(null)
 export const nativeDiagnosticState = ref<'idle' | 'loading' | 'failed' | 'saved' | 'saving'>('idle')
 let preview: NativeDiagnosticPreview | null = null
 let revision = 0
+const nativeIssueHistory = createWebDiagnosticHistory({
+  version: __APP_VERSION__, context: () => desktopSessionState.value?.contextId,
+})
+
+export function readNativeIssueRecords(signedIn: boolean) {
+  const current = desktopSessionState.value
+  if (!current || signedIn !== (current.mode !== 'signedOut')) return []
+  return nativeIssueHistory.snapshot().records
+}
 export function closeNativeDiagnostics() {
   revision++; nativeDiagnosticsOpen.value = false; nativeDiagnosticReport.value = null; preview = null; nativeDiagnosticState.value = 'idle'
 }
@@ -50,6 +59,8 @@ export async function saveNativeDiagnostics() {
 export function captureNativeError(kind: WebDiagnosticKind, error?: unknown) {
   const contextId = desktopSessionState.value?.contextId
   if (!contextId) return
+  // Signed-out global hooks can report a late error from a former session. Keep only the event kind.
+  nativeIssueHistory.capture(kind, desktopSessionState.value?.mode === 'signedOut' ? undefined : error)
   try {
     void window.erpDesktop?.diagnostics?.request({ action: 'record', contextId, kind,
       diagnostic: diagnosticEvent('diagnostic', error, { platform: 'desktop', version: __APP_VERSION__ }) }).catch(() => {})

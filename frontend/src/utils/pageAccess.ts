@@ -16,7 +16,6 @@ export const PAGE_PERMISSIONS: Record<string, readonly [string, string]> = {
   'auto-create': ['auto_create', 'update'],
   permissions: ['rbac_config', 'update'],
   audit: ['audit', 'view'],
-  'bug-reports': ['bug_reports', 'view'],
 }
 
 export function pageAllowed(name: string, can: (resource: string, action: string) => boolean): boolean {

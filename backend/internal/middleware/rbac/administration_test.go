@@ -31,12 +31,10 @@ func TestAdministrationCapabilityIsolation(
 		"state.update":      {"state/update"},
 		"state.delete":      {"state/delete"},
 		"audit.view":        {"audit/view"},
-		"bugreport.view":    {"bug_reports/view"},
 	}
 	keys := []string{"", "rbac_config/update", "auto_create/view", "auto_create/update",
 		"user_admin/view", "user_admin/update", "org_structure/view", "user_catalog/view",
-		"worker/view", "worker/update", "state/view", "state/create", "state/update", "state/delete", "audit/view",
-		"bug_reports/view"}
+		"worker/view", "worker/update", "state/view", "state/create", "state/update", "state/delete", "audit/view"}
 	for name, allowed := range routes {
 		for _, key := range keys {
 			for _, mode := range []string{"grant", "revoke", "admin"} {

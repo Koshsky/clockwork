@@ -53,7 +53,7 @@ func (d Data) resolve(rsrc access.Resource) access.ResolveByID {
 		return d.CommentOwners
 	case access.ResourceState, access.ResourceUserCatalog, access.ResourceRBACConfig,
 		access.ResourceUserAdmin, access.ResourceStateAdmin, access.ResourceOrgStructure,
-		access.ResourceAudit, access.ResourceAutoCreate, access.ResourceBugReports:
+		access.ResourceAudit, access.ResourceAutoCreate:
 		// States and virtual resources have no owner.
 		return nil
 	default:

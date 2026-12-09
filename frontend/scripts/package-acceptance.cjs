@@ -47,7 +47,6 @@ async function packageAcceptance(web, output) {
   const fromDesktop = createRequire(path.join(desktop, 'package.json'))
   const asar = fromDesktop('@electron/asar'), archive = path.join(output, 'app.asar')
   await asar.createPackageWithOptions(source, archive, { unpack: '{' + metadata.build.asarUnpack.join(',') + '}' })
-  if (!asar.extractFile(archive, 'bug-reports.cjs').equals(await fs.readFile(path.join(desktop, 'bug-reports.cjs')))) throw new Error('Acceptance bug report module differs')
   verifyStoragePayload(desktop, output)
   if (verifyWeb(web, path.join(source, 'web')).length) throw new Error('Acceptance renderer payload differs')
   const result = { fixture: true, version, target: renderer.target, archive, archiveSha256: createHash('sha256').update(await fs.readFile(archive)).digest('hex'), rendererModules: renderer.modules, desktopFiles: metadata.build.files }

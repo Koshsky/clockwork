@@ -13,7 +13,6 @@ export default {
   autoCreate: 'Шаблон проекта',
   statuses: 'Виды дней табеля',
   permissions: 'Роли',
-  bugReports: 'Баг-репорты',
   audit: 'Журнал действий',
   system: 'Система',
   queue: 'Очередь изменений',

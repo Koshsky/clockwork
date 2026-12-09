@@ -5,17 +5,17 @@ const REQUEST = 'erp:service-request', EVENT = 'erp:service-state'
 const listeners = new Map()
 let subscriptionId = null
 
-function bounded(request, maxBytes = 1024 * 1024) {
+function bounded(request) {
   let nodes = 0, bytes = 0
   const visit = (value, depth) => {
     if (++nodes > 20000 || depth > 16) return false
     if (value == null || value === undefined || typeof value === 'boolean') return true
     if (typeof value === 'number') return Number.isFinite(value)
-    if (typeof value === 'string') { bytes += new TextEncoder().encode(value).byteLength; return value.length <= 65536 && bytes <= maxBytes }
+    if (typeof value === 'string') { bytes += new TextEncoder().encode(value).byteLength; return value.length <= 65536 && bytes <= 1024 * 1024 }
     if (Array.isArray(value)) return value.length <= 5000 && value.every(item => visit(item, depth + 1))
-    return typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value)) && Object.keys(value).length <= 256 && Object.entries(value).every(([key, item]) => key.length <= 4096 && !['__proto__', 'constructor', 'prototype'].includes(key) && (bytes += new TextEncoder().encode(key).byteLength) <= maxBytes && visit(item, depth + 1))
+    return typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value)) && Object.keys(value).length <= 256 && Object.entries(value).every(([key, item]) => key.length <= 4096 && !['__proto__', 'constructor', 'prototype'].includes(key) && (bytes += new TextEncoder().encode(key).byteLength) <= 1024 * 1024 && visit(item, depth + 1))
   }
-  try { return visit(request, 0) && new TextEncoder().encode(JSON.stringify(request)).byteLength <= maxBytes } catch { return false }
+  try { return visit(request, 0) && new TextEncoder().encode(JSON.stringify(request)).byteLength <= 1024 * 1024 } catch { return false }
 }
 const invalid = () => ({ kind: 'validation', code: 'DESKTOP_INVALID_REQUEST', message: 'DESKTOP_INVALID_REQUEST' })
 
@@ -78,11 +78,6 @@ contextBridge.exposeInMainWorld('erpDesktop', {
       if (!result?.ok) throw new Error(result?.error || 'DIAGNOSTICS_UNAVAILABLE')
       return result.value
     },
-  },
-  bugReports: {
-    request: async request => bounded(request, 64 * 1024)
-      ? ipcRenderer.invoke('erp:bug-reports', request)
-      : { ok: false, error: 'BUG_REPORT_INVALID' },
   },
   queue: {
     mainSync: true,

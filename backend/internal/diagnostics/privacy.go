@@ -14,36 +14,6 @@ import (
 	apierrors "github.com/Koshsky/erp-backend/pkg/errors"
 )
 
-type databaseOperationError struct {
-	operation string
-	code      string
-}
-
-func (e databaseOperationError) Error() string { return e.operation + ": " + e.code }
-
-// DatabaseFailure classifies a database error without retaining its cause. The
-// operation must be an authored label; PostgreSQL row and connection data are discarded.
-func DatabaseFailure(operation string, err error) error {
-	code := ErrorCode(err)
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && validSQLState(pgErr.Code) {
-		code = "DATABASE_SQLSTATE_" + pgErr.Code
-	}
-	return databaseOperationError{operation: operation, code: code}
-}
-
-func validSQLState(code string) bool {
-	const length = 5
-	if len(code) != length {
-		return false
-	}
-	for _, char := range []byte(code) {
-		if (char < '0' || char > '9') && (char < 'A' || char > 'Z') {
-			return false
-		}
-	}
-	return true
-}
-
 // ErrorCode never formats an error, whose text may contain credentials or row values.
 func ErrorCode(err error) string {
 	switch {
@@ -61,9 +31,6 @@ func ErrorCode(err error) string {
 		return "MIGRATION_VALIDATION"
 	case errors.Is(err, apperrors.ErrMigrationExecution):
 		return "MIGRATION_EXECUTION"
-	}
-	if databaseErr, ok := errors.AsType[databaseOperationError](err); ok {
-		return databaseErr.code
 	}
 	if _, ok := errors.AsType[*pgconn.ConnectError](err); ok {
 		return "DATABASE_CONNECTION_ERROR"

@@ -7,3 +7,5 @@ export const closeNativeDiagnostics = () => {}
 export const openNativeDiagnostics = async () => {}
 export const saveNativeDiagnostics = async () => {}
 export const captureNativeError = () => {}
+
+export const readNativeIssueRecords = () => []
