@@ -7,49 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.8.3] - 2026-12-23
+## [1.8.4] - 2026-12-23
 
-Planned release block: 2026-12-21.
+### Changed
+
+- Organized the December changelog history.
+
+## [1.8.3] - 2026-12-21
 
 ### Fixed
 
-- Task dependency graphs reject cycles of any depth; cascading graph and date changes run transactionally.
-
-- Shortening project and process intervals preserves valid dependency schedules and rejects impossible constraints atomically.
-
-- Employee resource transfers run atomically and check the previous membership.
-
-- Resource availability counts absences only within employment periods.
-
-- The last administrator cannot be removed or demoted.
-
-- Expired refresh session cleanup preserves newer sessions and keeps family-wide logout intact.
-
-- Denied Redis rate-limit requests no longer credit elapsed time twice.
-
+- Cascading task date changes preserve dependencies and reject incompatible constraints atomically.
+- Employee transfers between resources are atomic and verify previous membership.
+- Resource availability respects employment periods.
+- Employment start and termination dates can be explicitly cleared.
 - HTTP requests drain before audit delivery and application dependencies stop.
 
-- Employment start and termination dates can be explicitly cleared.
-
-## [1.8.2] - 2026-12-23
-
-Planned release block: 2026-12-14.
+## [1.8.2] - 2026-12-14
 
 ### Security
 
-- Updated Go and backend dependencies to address known vulnerabilities.
+- Passwords and hashes are excluded from stored retry acknowledgements; a migration removes historical credentials.
+- Updated Go, OpenTelemetry, gRPC and networking dependencies.
 
 ### Fixed
 
-- Passwords and password hashes are excluded from stored retry acknowledgements; a migration removes previously stored credentials.
+- Access permissions are published after transaction commit.
+- Concurrent profile edits preserve independent profile, password and role changes.
+- Refresh-session rotation and revocation are atomic, including concurrent retries.
+- Expired session cleanup preserves newer sessions and family-wide logout.
+- The last administrator cannot be removed or demoted.
+- Denied Redis rate-limit requests no longer credit elapsed time twice.
+- Task dependency graphs reject cycles of any depth.
 
-- Access permission changes are published only after the database transaction commits.
-
-- Concurrent profile edits preserve independent password, role and other field changes.
-
-- Refresh-session rotation and revocation are atomic, including concurrent retries and logout across all branches of a session family.
-
-## [1.8.1] - 2026-12-08
+## [1.8.1] - 2026-12-09
 
 ### Removed
 
