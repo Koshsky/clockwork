@@ -454,7 +454,12 @@ function createCommandQueue({ storage, session, diagnostics, now = Date.now, ret
       const entries = await all(repository)
       assertCurrent(own)
       const values = new Map([[key, { key, revision: previous?.revision ?? 0, baseline: value, projection: value, revisions }]])
-      const changes = await overlay(values, entries, [], repository)
+      // Owner transfers need a source row and complete owner roster to project a separately refreshed page.
+      const resourceList = key => /^(?:\/local\/resource-header|\/api\/v1\/resources)$/.test(new URL(key, 'https://cache.invalid').pathname)
+      if (resourceList(key) && entries.some(row => ['queued', 'unknown'].includes(row.status) && row.input.route === 'PUT /resources/{id}' && row.input.body?.owner_id != null)) {
+        for (const cachedKey of await repository.cacheKeys()) if (cachedKey !== key && resourceList(cachedKey)) values.set(cachedKey, await repository.cacheRead({ key: cachedKey }))
+      }
+      const changes = (await overlay(values, entries, [], repository)).filter(change => change.key === key)
       assertCurrent(own)
       if (!changes.length) changes.push({ key, expectedRevision: previous?.revision ?? 0, baseline: value, projection: value, revisions })
       if (!currentRead(validatedStamp, previous)) { if (!previous) throw new Error('COMMAND_SNAPSHOT_CHANGED'); return { ...previous, pending: await visiblePending(repository) } }

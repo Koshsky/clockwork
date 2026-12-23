@@ -750,12 +750,16 @@ export const useAppStore = defineStore('app', () => {
     try {
       const api = applicationServices.resources
       const limit = tablePageSize.value
-      const requested = resourcesOffset.value ?? resources.value.filter(row => (row.id ?? 0) >= 0).length
+      const loadedPrefix = () => resourcesOffset.value ?? resources.value.filter(row => (row.id ?? 0) >= 0).length
+      const initialPrefix = loadedPrefix()
+      const requested = () => Math.max(initialPrefix, loadedPrefix())
       const result = await collectPages<DtoResourceResponse>(async offset => {
         const resp = await readApi(offset === 0 ? 'resources' : `resources.refresh:${offset}`, [limit, offset], request => api.list(limit, undefined, offset, request), preferCache, own.signal)
         return resp.data?.data
       }, requested)
       if (own.signal.aborted || !result) return
+      // A concurrent load-more may finish after the final page read. Never shorten its prefix.
+      if (result.total != null && result.offset < Math.min(requested(), result.total)) return
       // A newer authoritative prefix replaces obsolete rows and offsets.
       invalidateResourcePages()
       if (!sameResources(result.rows, resources.value)) resources.value = result.rows
@@ -1735,12 +1739,16 @@ export const useTimesheetStore = defineStore('timesheet', () => {
     try {
       const api = applicationServices.users
       const limit = tablePageSize.value
-      const requested = employeesOffset.value ?? employees.value.length
+      const loadedPrefix = () => employeesOffset.value ?? employees.value.length
+      const initialPrefix = loadedPrefix()
+      const requested = () => Math.max(initialPrefix, loadedPrefix())
       const result = await collectPages<DtoUserResponse>(async offset => {
         const resp = await readApi(offset === 0 ? 'employees' : `employees.refresh:${offset}`, [limit, managerId, offset], request => api.employees(limit, undefined, managerId, undefined, undefined, offset, request), preferCache, own.signal)
         return resp.data?.data
       }, requested)
       if (own.signal.aborted || !result) return
+      // The completed prefix must include a concurrently loaded page unless the server list shrank.
+      if (result.total != null && result.offset < Math.min(requested(), result.total)) return
       clearEmployeePages()
       const currentIds = new Set(result.rows.map(row => row.id))
       for (const old of employees.value) {

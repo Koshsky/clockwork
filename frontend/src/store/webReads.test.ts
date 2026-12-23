@@ -301,6 +301,38 @@ it('removes old resource and employee rows on authoritative shrink, then request
   expect(app.resources.map(row => row.id)).toEqual([9, 10, 11]); expect(ts.employees.map(row => row.id)).toEqual([3, 4, 5])
   expect(app.resourcesHasMore).toBe(false); expect(ts.employeesHasMore).toBe(false)
 })
+it('reconciles an extra resource page loaded while the first refresh page was pending', async () => {
+  const app = useAppStore(), first = deferred<ReturnType<typeof body>>()
+  app.resources = [{ id: 8 }]; app.resourcesTotal = 3
+  fake.api.resourcesGet.mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(body({ items: [{ id: 9, code: 'load-more' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 9, code: 'fresh second page' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 10 }], total: 3 }))
+  const refreshing = app.refreshResources(true)
+  expect(await app.loadMoreResources()).toBe(true)
+  first.resolve(body({ items: [{ id: 8, code: 'fresh first page' }], total: 3 }))
+  await refreshing
+  expect(app.resources.map(row => row.code)).toEqual(['fresh first page', 'fresh second page'])
+  expect(await app.loadMoreResources()).toBe(true)
+  expect(fake.api.resourcesGet.mock.calls.map(args => args[2])).toEqual([0, 1, 1, 2])
+  expect(app.resources.map(row => row.id)).toEqual([8, 9, 10])
+})
+it('reconciles an extra employee page loaded while the first refresh page was pending', async () => {
+  const ts = useTimesheetStore(), first = deferred<ReturnType<typeof body>>()
+  ts.employees = [{ id: 2 }]; ts.employeesTotal = 3
+  fake.api.userGet.mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(body({ items: [{ id: 3, name: 'load-more' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 3, name: 'fresh second page' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 4 }], total: 3 }))
+  const refreshing = ts.refreshEmployees(undefined, true)
+  expect(await ts.loadMoreEmployees()).toBe(true)
+  first.resolve(body({ items: [{ id: 2, name: 'fresh first page' }], total: 3 }))
+  await refreshing
+  expect(ts.employees.map(row => row.name)).toEqual(['fresh first page', 'fresh second page'])
+  expect(await ts.loadMoreEmployees()).toBe(true)
+  expect(fake.api.userGet.mock.calls.map(args => args[5])).toEqual([0, 1, 1, 2])
+  expect(ts.employees.map(row => row.id)).toEqual([2, 3, 4])
+})
 it('loads users and candidate staff beyond the first 500-record page', async () => {
   const first = Array.from({ length: 500 }, (_, i) => ({ id: i + 1 }))
   const tail = [{ id: 501, name: 'Last candidate' }]

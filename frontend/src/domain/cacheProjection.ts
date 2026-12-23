@@ -51,6 +51,7 @@ interface CachedBody {
 
 interface CachedEntryLike {
   ts: number
+  status?: number
   data: CachedBody
 }
 
@@ -232,6 +233,89 @@ function listApplier<T extends { id?: number }>(
       if (!data || !Array.isArray(data.items)) return
       applyListMutation(data, entry, make, new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams)
     })
+}
+
+/** An owner change alters membership and offsets of both filtered resource lists. */
+async function applyResourceOwnerChange(entry: ProjectionEntry): Promise<boolean> {
+  const patch = entry.body as MutationBody | undefined
+  const id = entryId(entry), owner = patch?.owner_id
+  if (entry.method !== 'PUT' || id == null || owner == null) return false
+
+  type ResourceSnapshot = {
+    key: string
+    saved: CachedEntryLike
+    rows: DtoResourceResponse[]
+    owner?: number
+    page?: ListPayload<DtoResourceResponse>
+    offset: number
+    limit: number
+    complete: boolean
+  }
+  const snapshots: ResourceSnapshot[] = []
+  for (const key of await idbKeys(CACHE_STORE)) {
+    const path = pathnameOf(key)
+    if (path !== '/api/v1/resources' && path !== '/local/resource-header') continue
+    const saved = await idbGet<CachedEntryLike>(CACHE_STORE, key)
+    if (!saved || saved.status && saved.status >= 400) continue
+    const query = new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams
+    const ownerId = Number(query.get('owner_id')) || undefined
+    const page = path === '/api/v1/resources' ? saved.data.data as ListPayload<DtoResourceResponse> | undefined : undefined
+    if (path === '/api/v1/resources' && !page) continue
+    const rows = page?.items ?? saved.data as unknown as DtoResourceResponse[]
+    if (!Array.isArray(rows)) continue
+    const offset = Number(query.get('offset') ?? page?.offset ?? 0)
+    const limit = Number(query.get('limit') ?? page?.limit ?? 50)
+    snapshots.push({ key, saved, rows, owner: ownerId, page, offset, limit, complete: !page || offset === 0 && rows.length === page.total })
+  }
+
+  const source = [...snapshots].sort((a, b) => b.saved.ts - a.saved.ts)
+    .flatMap(snapshot => snapshot.rows.filter(row => row.id === id))[0]
+  if (!source) return false
+  const oldOwners = new Set(snapshots.flatMap(snapshot => snapshot.rows.filter(row => row.id === id).map(row => row.owner_id ?? snapshot.owner)).filter(value => value != null))
+  if (oldOwners.size === 1 && oldOwners.has(owner)) return false
+  const moved = { ...source, ...patch }
+  const resourceId = id
+  const affected = new Set([...oldOwners, owner])
+
+  /** A complete resource roster has server order (id ASC); pending creates trail persisted rows. */
+  function updateRoster(rows: DtoResourceResponse[], filter?: number): DtoResourceResponse[] {
+    const existing = rows.find(row => row.id === id)
+    if (filter == null) return rows.map(row => row.id === id ? { ...row, ...patch } : row)
+    const next = rows.filter(row => row.id !== id)
+    if (filter !== owner) return next
+    const item = { ...(existing ?? moved), ...patch }
+    const index = next.findIndex(row => row.id != null && (row.id < 0 || row.id > resourceId))
+    next.splice(index < 0 ? next.length : index, 0, item)
+    return next
+  }
+
+  // Use only complete snapshots to reconstruct affected pages, never a partial cached slice.
+  const complete = snapshots.filter(snapshot => snapshot.complete).map(snapshot => ({
+    owner: snapshot.owner, ts: snapshot.saved.ts, rows: updateRoster(snapshot.rows, snapshot.owner),
+  }))
+  for (const snapshot of snapshots) {
+    const before = JSON.stringify(snapshot.saved)
+    if (!snapshot.page) {
+      snapshot.saved.data = updateRoster(snapshot.rows, snapshot.owner) as unknown as CachedBody
+    } else if (snapshot.owner != null && affected.has(snapshot.owner)) {
+      const roster = complete.filter(item => (item.owner == null || item.owner === snapshot.owner) && item.ts >= snapshot.saved.ts)
+        .sort((a, b) => b.ts - a.ts)[0]
+      if (roster) {
+        const rows = roster.rows.filter(row => row.owner_id === snapshot.owner)
+        snapshot.page.items = rows.slice(snapshot.offset, snapshot.offset + snapshot.limit)
+        snapshot.page.total = rows.length
+      } else {
+        // The shifted boundary cannot be inferred. Retain the known rows but surface a missing snapshot until refreshed.
+        snapshot.page.items = snapshot.rows.filter(row => row.id !== id)
+        snapshot.saved.status = 503
+        snapshot.saved.data.error = { code: 'LOCAL_SNAPSHOT_MISSING' }
+      }
+    } else {
+      snapshot.page.items = snapshot.rows.map(row => row.id === id ? { ...row, ...patch } : row)
+    }
+    if (JSON.stringify(snapshot.saved) !== before) await idbPut(CACHE_STORE, snapshot.key, snapshot.saved)
+  }
+  return true
 }
 
 // Synthesize created objects from the request body (with a temporary id)
@@ -818,6 +902,7 @@ async function applyToCache(entry: ProjectionEntry): Promise<void> {
   switch (entry.entity) {
       case 'resource':
         await applyPlanningOwnerChange(entry)
+        if (await applyResourceOwnerChange(entry)) break
         await forEachCacheKey((path) => path === '/local/resource-header', (body, key) => {
           if (!Array.isArray(body)) return
           const owner = new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams.get('owner_id')
