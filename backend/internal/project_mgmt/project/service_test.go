@@ -346,3 +346,7 @@ func TestRepositoryFailurePropagation(t *testing.T) {
 		}
 	}
 }
+
+func (r *projectRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}

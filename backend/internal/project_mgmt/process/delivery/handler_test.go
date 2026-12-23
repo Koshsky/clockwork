@@ -263,3 +263,7 @@ func checkProcessMutation(t *testing.T, name string, repo *processAccessReposito
 		}
 	}
 }
+
+func (r *processAccessRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}

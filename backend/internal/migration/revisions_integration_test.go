@@ -39,7 +39,7 @@ func TestRevisionUpgradePreservesReceiptsAndUnknownPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err := Status(t.Context(), pool)
-	if err != nil || state.Version != 18 || state.Dirty {
+	if err != nil || state.Version != 19 || state.Dirty {
 		t.Fatalf("revision upgrade: %+v %v", state, err)
 	}
 	_, err = pool.Exec(t.Context(), `

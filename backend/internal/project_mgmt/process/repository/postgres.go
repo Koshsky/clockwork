@@ -102,6 +102,9 @@ func (r *ProcessRepository) UpdateProcess(ctx context.Context, process sqlc.Proc
 		EndDate:       process.EndDate,
 	})
 	if err != nil {
+		if known, mapped := errapi.ScheduleConstraint(err); known {
+			return nil, mapped
+		}
 		return nil, errapi.MapPgConstraint(errapi.FromPgInvalidParam(err))
 	}
 
@@ -205,4 +208,8 @@ func (r *ProcessRepository) OwnerChain(ctx context.Context, id int64) (access.Ow
 		return access.Owners{}, err
 	}
 	return access.Owners{ProjectOwner: row.ProjectOwner, ProcessOwner: row.ProcessOwner}, nil
+}
+
+func (r *ProcessRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return database.WithPlanningWrite(ctx, r.pool, write)
 }

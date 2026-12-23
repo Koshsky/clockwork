@@ -6,9 +6,13 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	authsession "github.com/Koshsky/erp-backend/internal/auth/repository/sqlc"
 
 	dependency "github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency/repository/sqlc"
 	calendar "github.com/Koshsky/erp-backend/internal/timesheet/calendar/repository/sqlc"
+	resource "github.com/Koshsky/erp-backend/internal/timesheet/resource/repository/sqlc"
 )
 
 func TestSchedulingInvariants(t *testing.T) {
@@ -169,5 +173,111 @@ INSERT INTO user_states(user_id,state_id,start_date,end_date) VALUES(1,1,'2026-0
 	if rows[0].StartDate != "2026-01-10" || rows[0].EndDate != "2026-01-11" || rows[1].StartDate != "2026-01-20" ||
 		rows[1].EndDate != "2026-01-20" {
 		t.Fatalf("ranges not clipped: %+v", rows)
+	}
+	verifyResourceAbsenceEmployment(t, pool)
+}
+
+func verifyResourceAbsenceEmployment(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	rows, err := resource.New(pool).ListResourceAbsence(t.Context(), resource.ListResourceAbsenceParams{
+		ResourceID: 1, StartDate: "2026-01-01", EndDate: "2026-01-31",
+	})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("unexpected resource absence details: %+v %v", rows, err)
+	}
+	if rows[0].StartDate != "2026-01-10" || rows[0].EndDate != "2026-01-11" ||
+		rows[1].StartDate != "2026-01-20" || rows[1].EndDate != "2026-01-20" {
+		t.Fatalf("resource absence ranges not clipped: %+v", rows)
+	}
+}
+
+func TestProcessShorteningPreservesLinkedDurations(t *testing.T) {
+	t.Parallel()
+	pool := testPool(t, true)
+	if err := Run(t.Context(), pool, testLogger()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := pool.Exec(t.Context(), `INSERT INTO users (id, username, first_name,last_name,password_hash,preset)
+VALUES (1,'admin_test','Admin','Test','fixture','admin');
+INSERT INTO projects(id,code,priority,owner_id,start_date,end_date) VALUES (1,'demo',1,1,'2026-01-01','2026-01-20');
+INSERT INTO processes(id,project_id,sort_order,title,owner_id,start_date,end_date)
+VALUES (1,1,1,'Process',1,'2026-01-01','2026-01-20');
+INSERT INTO tasks(id,process_id,title,owner_id,start_date,end_date,sort_order) VALUES
+    (1,1,'A',1,'2026-01-01','2026-01-06',1),(2,1,'B',1,'2026-01-06','2026-01-08',2),
+    (3,1,'C',1,'2026-01-11','2026-01-15',3),(4,1,'D',1,'2026-01-15','2026-01-19',4);
+INSERT INTO task_dependencies(task_id,depends_on_task_id,type) VALUES(2,1,'fs'),(4,3,'fs');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(
+		t.Context(),
+		`UPDATE projects SET start_date='2026-01-05', end_date='2026-01-16' WHERE id=1`,
+	); err != nil {
+		t.Fatal(err)
+	}
+	assertShortenedTaskDates(t, pool)
+	// Two linked durations no longer fit. The attempted shortening must leave
+	// the entire project, process and task schedule unchanged.
+	if _, err = pool.Exec(t.Context(), `UPDATE processes SET end_date='2026-01-11' WHERE id=1`); err == nil {
+		t.Fatal("an impossible process schedule was accepted")
+	}
+	assertShortenedTaskDates(t, pool)
+	var unchanged bool
+	const processBounds = `SELECT start_date='2026-01-05' AND end_date='2026-01-16' FROM processes WHERE id=1`
+	if err = pool.QueryRow(t.Context(), processBounds).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("process dates changed on rollback: %v %v", unchanged, err)
+	}
+}
+
+func assertShortenedTaskDates(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	var matched int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM tasks WHERE
+    (id=1 AND start_date='2026-01-05' AND end_date='2026-01-10') OR
+    (id=2 AND start_date='2026-01-10' AND end_date='2026-01-12') OR
+    (id=3 AND start_date='2026-01-08' AND end_date='2026-01-12') OR
+    (id=4 AND start_date='2026-01-12' AND end_date='2026-01-16')`).Scan(&matched); err != nil || matched != 4 {
+		t.Fatalf("linked task dates or durations changed unexpectedly: %d %v", matched, err)
+	}
+}
+
+func TestSessionFamilySurvivesPredecessorCleanup(t *testing.T) {
+	t.Parallel()
+	pool := testPool(t, true)
+	runner, err := engine(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = runner.Migrate(18); err != nil {
+		t.Fatal(err)
+	}
+	if err = closeEngine(runner); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(t.Context(), `INSERT INTO users(id,username,first_name,last_name,password_hash,preset)
+VALUES (1,'worker','Worker','Test','fixture','worker');
+INSERT INTO refresh_sessions(id,user_id,token_hash,expires_at) VALUES (1,1,'old',now()-interval '40 days');
+INSERT INTO refresh_sessions(id,user_id,token_hash,expires_at,replaced_by) VALUES
+(2,1,'left',now()+interval '1 day',1),(3,1,'right',now()+interval '1 day',1);
+INSERT INTO refresh_sessions(id,user_id,token_hash,expires_at) VALUES (4,1,'separate',now()+interval '1 day');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = Run(t.Context(), pool, testLogger()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(t.Context(), `INSERT INTO refresh_sessions(id,user_id,token_hash,expires_at,replaced_by)
+VALUES (5,1,'latest',now()+interval '1 day',3);
+DELETE FROM refresh_sessions WHERE id=1;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = authsession.New(pool).RevokeSessionFamily(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	var revoked, untouched int
+	if err = pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE id IN (2,3,5) AND revoked_at IS NOT NULL),
+count(*) FILTER (WHERE id=4 AND revoked_at IS NULL) FROM refresh_sessions`).Scan(&revoked, &untouched); err != nil || revoked != 3 || untouched != 1 {
+		t.Fatalf("family logout after cleanup: revoked=%d independent=%d error=%v", revoked, untouched, err)
 	}
 }

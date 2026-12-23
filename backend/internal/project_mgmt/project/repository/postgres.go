@@ -19,6 +19,7 @@ import (
 
 type ProjectRepository struct {
 	logger *slog.Logger
+	pool   *pgxpool.Pool
 	db     *sqlc.Queries
 }
 
@@ -26,6 +27,7 @@ type ProjectRepository struct {
 func NewProjectRepository(logger *slog.Logger, pool *pgxpool.Pool) *ProjectRepository {
 	return &ProjectRepository{
 		logger: logger.With("component", "project_repository"),
+		pool:   pool,
 		db:     sqlc.New(pool),
 	}
 }
@@ -94,6 +96,9 @@ func (r *ProjectRepository) UpdateProject(
 		EndDate:       project.EndDate,
 	})
 	if err != nil {
+		if known, mapped := errapi.ScheduleConstraint(err); known {
+			return nil, mapped
+		}
 		return nil, err
 	}
 
@@ -161,4 +166,8 @@ func (r *ProjectRepository) OwnerChain(ctx context.Context, id int64) (access.Ow
 		return access.Owners{}, err
 	}
 	return access.Owners{ProjectOwner: owner}, nil
+}
+
+func (r *ProjectRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return database.WithPlanningWrite(ctx, r.pool, write)
 }

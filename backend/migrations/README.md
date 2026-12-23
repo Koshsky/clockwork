@@ -1,6 +1,6 @@
 # Database migrations
 
-Core SQL (`V1__*.sql` through `V16__*.sql`) is embedded by `go:embed` into
+Core SQL (`V1__*.sql` through `V19__*.sql`) is embedded by `go:embed` into
 `cmd/service`. The image needs no SQL mount, Flyway installation, Java, or
 network access to fetch migrations. Existing files and their Flyway checksums
 are immutable. Add a new sequential core file for every schema change.
@@ -56,7 +56,7 @@ Redis, tracing, JWT or administrator bootstrapping:
 ```
 
 `status` and `--dry-run` create no tables or history records. Adoption itself
-records a baseline but does not apply V10. `up` reports the latest embedded version (currently 18)/dirty false
+records a baseline but does not apply V10. `up` reports the latest embedded version (currently 19)/dirty false
 after a successful upgrade. An already-applied V10 is adopted as 10 and skipped.
 
 V11 enforces matching process/resource owners for assignments and removes
@@ -179,3 +179,7 @@ Back up the revision ledger with the database and preserve it on future upgrades
 ### V16: legacy credential acknowledgements
 
 V16 recursively removes returned passwords and password hashes from historical account idempotency receipts, preserving keys, status and non-secret acknowledgement data. It also indexes refresh-session replacement links for family traversal. Existing plaintext in backups or WAL requires separate operational handling.
+
+### V17–V19: planning and refresh-session invariants
+
+V17 prevents dependency cycles and last-admin removal, permits expired refresh-session cleanup, and fits linked tasks inside shorter parent intervals. V18 validates dependency dates at transaction commit. V19 retains a stable refresh-session family identity independently of expired ancestors, so logout still revokes all branches after cleanup.

@@ -7,12 +7,19 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	access "github.com/Koshsky/erp-backend/internal/authz/domain"
 	"github.com/Koshsky/erp-backend/internal/migration"
+	"github.com/Koshsky/erp-backend/internal/project_mgmt/process"
+	processdto "github.com/Koshsky/erp-backend/internal/project_mgmt/process/dto"
+	processrepo "github.com/Koshsky/erp-backend/internal/project_mgmt/process/repository"
+	"github.com/Koshsky/erp-backend/internal/project_mgmt/project"
+	projectdto "github.com/Koshsky/erp-backend/internal/project_mgmt/project/dto"
+	projectrepo "github.com/Koshsky/erp-backend/internal/project_mgmt/project/repository"
 	"github.com/Koshsky/erp-backend/internal/project_mgmt/task"
 	taskdto "github.com/Koshsky/erp-backend/internal/project_mgmt/task/dto"
 	taskrepo "github.com/Koshsky/erp-backend/internal/project_mgmt/task/repository"
@@ -53,6 +60,8 @@ func TestAtomicScheduleCascade(t *testing.T) {
 		}
 	}()
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	cfg.ConnConfig.RuntimeParams["application_name"] = schema
+	cfg.MaxConns = max(cfg.MaxConns, 5)
 	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +149,7 @@ INSERT INTO task_dependencies(task_id,depends_on_task_id,type) VALUES(3,2,'ss');
 	}
 	assertDates(1, "2026-01-01", "2026-01-10")
 	verifyResourceMove(t, pool, logger)
+	verifyPlanningPatchAfterShift(t, pool, logger, tasks)
 }
 
 func verifyResourceMove(t *testing.T, pool *pgxpool.Pool, logger *slog.Logger) {
@@ -175,5 +185,82 @@ INSERT INTO resource_members(resource_id,user_id) VALUES(1,2);`,
 		Scan(&current); err != nil ||
 		current != 2 {
 		t.Fatalf("member moved to %d: %v", current, err)
+	}
+}
+
+func verifyPlanningPatchAfterShift(t *testing.T, pool *pgxpool.Pool, logger *slog.Logger, tasks *task.Service) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Hold the writer lock and change dates, but do not expose the new dates to
+	// unlocked reads. The metadata-only requests must wait before they read.
+	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(718226341);
+UPDATE projects SET end_date='2026-02-01' WHERE id=1;
+UPDATE processes SET end_date='2026-02-01' WHERE id=1;
+UPDATE tasks SET start_date='2026-01-13', end_date='2026-01-14' WHERE id=3;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects := project.NewService(logger, tracing.New(nil), projectrepo.NewProjectRepository(logger, pool))
+	processes := process.NewService(logger, tracing.New(nil), processrepo.NewProcessRepository(logger, pool))
+	results := make(chan error, 3)
+	go func() {
+		_, updateErr := projects.UpdateProject(ctx, 1, projectdto.UpdateProjectRequest{Code: new("renamed-project")})
+		results <- updateErr
+	}()
+	go func() {
+		_, updateErr := processes.UpdateProcess(ctx, 1, processdto.UpdateProcessRequest{Title: new("renamed-process")})
+		results <- updateErr
+	}()
+	go func() {
+		_, updateErr := tasks.UpdateTask(ctx, 3, taskdto.UpdateTaskRequest{Title: new("renamed-task")})
+		results <- updateErr
+	}()
+	awaitPlanningLockWaiters(ctx, t, pool)
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		select {
+		case err = <-results:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("metadata patches did not finish")
+		}
+	}
+	var unchanged bool
+	if err = pool.QueryRow(ctx, `SELECT
+(SELECT code='renamed-project' AND end_date='2026-02-01' FROM projects WHERE id=1) AND
+(SELECT title='renamed-process' AND end_date='2026-02-01' FROM processes WHERE id=1) AND
+(SELECT title='renamed-task' AND start_date='2026-01-13' AND end_date='2026-01-14' FROM tasks WHERE id=3)`).
+		Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("a metadata patch overwrote committed dates: %v %v", unchanged, err)
+	}
+}
+
+func awaitPlanningLockWaiters(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	for {
+		var count int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+WHERE l.locktype='advisory' AND l.objid=718226341 AND NOT l.granted
+AND a.application_name=current_setting('application_name')`).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count >= 3 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("metadata patch did not wait for the planning writer lock")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }

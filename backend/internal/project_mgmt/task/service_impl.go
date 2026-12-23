@@ -147,9 +147,6 @@ func (s *Service) FindTask(ctx context.Context, id int64) (*dto.TaskResponse, er
 }
 
 func (s *Service) UpdateTask(ctx context.Context, id int64, req dto.UpdateTaskRequest) (*dto.TaskResponse, error) {
-	if req.StartDate == nil && req.EndDate == nil {
-		return s.updateTask(ctx, id, req)
-	}
 	var result *dto.TaskResponse
 	err := s.repository.WithPlanningWrite(ctx, func(ctx context.Context) error {
 		var err error

@@ -378,3 +378,7 @@ func TestProcessReorderCompleteGroup(t *testing.T) {
 		})
 	}
 }
+
+func (r *processRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}

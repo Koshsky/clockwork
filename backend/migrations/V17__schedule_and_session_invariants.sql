@@ -86,6 +86,84 @@ BEGIN
 END;
 $$;
 
+-- Find a duration-preserving schedule inside the new process bounds after the
+-- regular clamp. A backward pass computes the latest permissible start of
+-- each node; the forward pass keeps its clamped date wherever feasible.
+CREATE FUNCTION fit_process_dependencies(process_key BIGINT, process_start DATE, process_end DATE)
+RETURNS VOID LANGUAGE plpgsql AS $$
+DECLARE
+    pending BIGINT[];
+    ordered BIGINT[] := '{}';
+    node BIGINT;
+    node_start DATE;
+    node_duration INTEGER;
+    latest_dates JSONB := '{}';
+    latest_start DATE;
+    minimum_start DATE;
+    proposed_start DATE;
+    edge RECORD;
+    offset_days INTEGER;
+    position INTEGER;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM task_dependencies d
+        JOIN tasks p ON p.id = d.depends_on_task_id
+        JOIN tasks s ON s.id = d.task_id
+        WHERE s.process_id = process_key AND
+            (CASE WHEN d.type IN ('fs', 'ss') THEN s.start_date ELSE s.end_date END)
+            < (CASE WHEN d.type IN ('ss', 'sf') THEN p.start_date ELSE p.end_date END)
+    ) THEN
+        RETURN;
+    END IF;
+
+    SELECT ARRAY(SELECT id FROM tasks WHERE process_id = process_key AND parent_id IS NULL ORDER BY id)
+        INTO pending;
+    WHILE cardinality(pending) > 0 LOOP
+        SELECT candidate INTO node FROM unnest(pending) AS ids(candidate)
+        WHERE NOT EXISTS (SELECT 1 FROM task_dependencies d
+            WHERE d.task_id = candidate AND d.depends_on_task_id = ANY(pending))
+        ORDER BY candidate LIMIT 1;
+        IF node IS NULL THEN
+            RAISE EXCEPTION 'task dependency graph is cyclic' USING ERRCODE = '23514', CONSTRAINT = 'task_dependency_dates';
+        END IF;
+        ordered := array_append(ordered, node);
+        pending := array_remove(pending, node);
+    END LOOP;
+
+    FOR position IN REVERSE cardinality(ordered)..1 LOOP
+        node := ordered[position];
+        SELECT end_date - start_date INTO node_duration FROM tasks WHERE id = node;
+        latest_start := process_end - node_duration;
+        FOR edge IN SELECT d.type, d.task_id, s.end_date - s.start_date AS duration
+            FROM task_dependencies d JOIN tasks s ON s.id = d.task_id WHERE d.depends_on_task_id = node LOOP
+            offset_days := (CASE WHEN edge.type IN ('fs', 'ff') THEN node_duration ELSE 0 END)
+                - (CASE WHEN edge.type IN ('ff', 'sf') THEN edge.duration ELSE 0 END);
+            latest_start := LEAST(latest_start, (latest_dates->>edge.task_id::text)::date - offset_days);
+        END LOOP;
+        IF latest_start < process_start THEN
+            RAISE EXCEPTION 'task dependencies do not fit process dates' USING ERRCODE = '23514', CONSTRAINT = 'task_dependency_dates';
+        END IF;
+        latest_dates := latest_dates || jsonb_build_object(node::text, latest_start);
+    END LOOP;
+
+    FOREACH node IN ARRAY ordered LOOP
+        SELECT start_date, end_date - start_date INTO node_start, node_duration FROM tasks WHERE id = node;
+        SELECT MAX((CASE WHEN d.type IN ('fs', 'ff') THEN p.end_date ELSE p.start_date END)
+            - (CASE WHEN d.type IN ('ff', 'sf') THEN node_duration ELSE 0 END))
+        INTO minimum_start FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_task_id WHERE d.task_id = node;
+        latest_start := (latest_dates->>node::text)::date;
+        proposed_start := GREATEST(process_start, minimum_start, LEAST(node_start, latest_start));
+        IF proposed_start > latest_start THEN
+            RAISE EXCEPTION 'task dependencies do not fit process dates' USING ERRCODE = '23514', CONSTRAINT = 'task_dependency_dates';
+        END IF;
+        IF proposed_start <> node_start THEN
+            UPDATE tasks SET start_date = proposed_start, end_date = proposed_start + node_duration, updated_at = NOW()
+            WHERE id = node;
+        END IF;
+    END LOOP;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION fn_processes_shift_task_dates()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -121,6 +199,7 @@ BEGIN
 			END,
 			updated_at = NOW()
 		WHERE t.process_id = NEW.id;
+		PERFORM fit_process_dependencies(NEW.id, NEW.start_date, NEW.end_date);
 	END IF;
 
 	RETURN NEW;

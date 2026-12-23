@@ -242,14 +242,15 @@ const listResourceAbsence = `-- name: ListResourceAbsence :many
 SELECT u.id AS user_id,
        CONCAT_WS(' ', NULLIF(u.last_name, ''), NULLIF(u.first_name, ''), NULLIF(u.middle_name, '')) AS user_name,
        s.id AS state_id, s.code AS state_code, s.name AS state_name,
-       es.start_date, es.end_date
+       GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date))::date AS start_date,
+       LEAST(es.end_date, COALESCE(u.termination_date, es.end_date))::date AS end_date
 FROM user_states es
 JOIN resource_members rm ON rm.user_id = es.user_id AND rm.resource_id = $1::bigint
 JOIN users u ON u.id = es.user_id
 JOIN states s ON s.id = es.state_id
 WHERE s.is_available = FALSE
-  AND es.end_date >= $2::date
-  AND es.start_date <= $3::date
+  AND GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date), $2::date)
+      <= LEAST(es.end_date, COALESCE(u.termination_date, es.end_date), $3::date)
 ORDER BY es.start_date ASC, u.last_name ASC
 `
 
