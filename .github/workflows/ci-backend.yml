@@ -5,6 +5,9 @@ on:
       build_result:
         description: Build, vet and test job result
         value: ${{ jobs.backend.outputs.result }}
+      integration_result:
+        description: Isolated PostgreSQL and HTTP integration job result
+        value: ${{ jobs.backend-integration.outputs.result }}
       lint_result:
         description: Lint job result
         value: ${{ jobs.backend-lint.outputs.result }}
@@ -30,6 +33,22 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
+  backend-integration:
+    name: PostgreSQL and HTTP integration
+    runs-on: ubuntu-latest
+    outputs:
+      result: ${{ job.status }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: bash scripts/test-migration-upgrade.sh
+      - run: bash scripts/test-postgres-integration.sh
   backend-lint:
     name: Backend lint
     runs-on: ubuntu-latest

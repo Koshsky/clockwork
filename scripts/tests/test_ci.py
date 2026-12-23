@@ -308,10 +308,12 @@ class WorkflowWiringTest(unittest.TestCase):
     def test_reusable_workflows_preserve_checks_and_expose_all_job_results(self):
         expected = {
             "backend": {"backend": ("build_result", ("go build ./...", "go vet ./...", "go test ./...")),
-                        "backend-lint": ("lint_result", ("golangci-lint@v2.15.0 run ./...",))},
+                        "backend-lint": ("lint_result", ("golangci-lint@v2.15.0 run ./...",)),
+                        "backend-integration": ("integration_result", ("bash scripts/test-migration-upgrade.sh", "bash scripts/test-postgres-integration.sh"))},
             "frontend": {"frontend": ("checks_result", ("npm ci", "npm run check", "npm run lint",
                          "npm run test:stories -- --project unit", "node --test tests/security.test.cjs", "npm run build")),
-                         "native-gate": ("native_result", ('test "$NATIVE_RESULT" = success',))},
+                         "native-gate": ("native_result", ('test "$NATIVE_RESULT" = success',)),
+                         "browser": ("browser_result", ("npx playwright install --with-deps chromium", "npm run test:stories -- --project storybook"))},
             "common": {"policy": ("policy_result", ("python3 scripts/check-repository.py",
                        "python3 -m unittest discover -s scripts/tests -v", "rhysd/actionlint:", "Verify topic branch")),
                        "api-client": ("api_result", ("scripts/generate-api.sh --check",))},

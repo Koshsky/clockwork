@@ -105,14 +105,14 @@ func TestCombinedOperationMigrationRejectsAheadVersion(t *testing.T) {
 	if err := Run(t.Context(), pool, testLogger()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), "UPDATE schema_migrations SET version=17"); err != nil {
+	if _, err := pool.Exec(t.Context(), "UPDATE schema_migrations SET version=19"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Run(t.Context(), pool, testLogger()); err == nil {
 		t.Fatal("a database ahead of the embedded migrations was silently accepted")
 	}
 	state, err := Status(t.Context(), pool)
-	if err != nil || state.Version != 18 || state.Dirty {
+	if err != nil || state.Version != 19 || state.Dirty {
 		t.Fatalf("ahead version was changed: %+v %v", state, err)
 	}
 }
