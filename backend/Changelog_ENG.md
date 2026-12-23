@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Concurrent profile edits preserve independent password, role and other field changes.
 
+- Refresh-session rotation and revocation are atomic, including concurrent retries and logout.
+
 ## [1.8.1] - 2026-12-08
 
 ### Removed

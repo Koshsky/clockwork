@@ -14,15 +14,21 @@ FROM refresh_sessions
 WHERE token_hash = @token_hash::text
 LIMIT 1;
 
--- Find the session that replaced the given one (the next link of the rotation
--- chain). Used to distinguish a benign concurrent refresh — the presented
--- token was rotated away and its chain still resolves to a live session —
--- from genuine token theft.
+-- name: LockUserSessions :exec
+-- Per-account transaction lock shared by rotation, logout and revocation.
+SELECT pg_advisory_xact_lock(hashtextextended(concat('clockwork:refresh-session:', @user_id::bigint), 0));
+
 -- name: FindSessionByReplacedBy :one
-SELECT id, user_id, token_hash, created_at, expires_at, revoked_at, COALESCE(replaced_by, 0)::bigint AS replaced_by
-FROM refresh_sessions
-WHERE replaced_by = @id::bigint
-ORDER BY id
+-- Find any still-live descendant, including a sibling branch after a benign retry.
+WITH RECURSIVE descendants AS (
+    SELECT id FROM refresh_sessions WHERE replaced_by = @id::bigint
+    UNION
+    SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
+)
+SELECT s.id, s.user_id, s.token_hash, s.created_at, s.expires_at, s.revoked_at, COALESCE(s.replaced_by, 0)::bigint AS replaced_by
+FROM refresh_sessions s JOIN descendants d ON s.id = d.id
+WHERE s.revoked_at IS NULL AND s.expires_at > NOW()
+ORDER BY s.id
 LIMIT 1;
 
 -- name: CreateSession :one
@@ -35,6 +41,16 @@ UPDATE refresh_sessions
 SET revoked_at = NOW()
 WHERE id = @id::bigint
   AND revoked_at IS NULL;
+
+-- name: RevokeSessionFamily :exec
+-- Logout also revokes replacements created before its account lock was acquired.
+WITH RECURSIVE descendants AS (
+    SELECT id FROM refresh_sessions WHERE id = @id::bigint
+    UNION
+    SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
+)
+UPDATE refresh_sessions SET revoked_at = NOW()
+WHERE id IN (SELECT id FROM descendants) AND revoked_at IS NULL;
 
 -- name: RevokeAllUserSessions :exec
 UPDATE refresh_sessions

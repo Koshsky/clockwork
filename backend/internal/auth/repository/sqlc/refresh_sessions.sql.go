@@ -134,10 +134,15 @@ func (q *Queries) FindSessionByHash(ctx context.Context, tokenHash string) (Find
 }
 
 const findSessionByReplacedBy = `-- name: FindSessionByReplacedBy :one
-SELECT id, user_id, token_hash, created_at, expires_at, revoked_at, COALESCE(replaced_by, 0)::bigint AS replaced_by
-FROM refresh_sessions
-WHERE replaced_by = $1::bigint
-ORDER BY id
+WITH RECURSIVE descendants AS (
+    SELECT id FROM refresh_sessions WHERE replaced_by = $1::bigint
+    UNION
+    SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
+)
+SELECT s.id, s.user_id, s.token_hash, s.created_at, s.expires_at, s.revoked_at, COALESCE(s.replaced_by, 0)::bigint AS replaced_by
+FROM refresh_sessions s JOIN descendants d ON s.id = d.id
+WHERE s.revoked_at IS NULL AND s.expires_at > NOW()
+ORDER BY s.id
 LIMIT 1
 `
 
@@ -151,10 +156,7 @@ type FindSessionByReplacedByRow struct {
 	ReplacedBy int64              `json:"replaced_by"`
 }
 
-// Find the session that replaced the given one (the next link of the rotation
-// chain). Used to distinguish a benign concurrent refresh — the presented
-// token was rotated away and its chain still resolves to a live session —
-// from genuine token theft.
+// Find any still-live descendant, including a sibling branch after a benign retry.
 func (q *Queries) FindSessionByReplacedBy(ctx context.Context, id int64) (FindSessionByReplacedByRow, error) {
 	row := q.db.QueryRow(ctx, findSessionByReplacedBy, id)
 	var i FindSessionByReplacedByRow
@@ -168,6 +170,16 @@ func (q *Queries) FindSessionByReplacedBy(ctx context.Context, id int64) (FindSe
 		&i.ReplacedBy,
 	)
 	return i, err
+}
+
+const lockUserSessions = `-- name: LockUserSessions :exec
+SELECT pg_advisory_xact_lock(hashtextextended(concat('clockwork:refresh-session:', $1::bigint), 0))
+`
+
+// Per-account transaction lock shared by rotation, logout and revocation.
+func (q *Queries) LockUserSessions(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, lockUserSessions, userID)
+	return err
 }
 
 const revokeAllUserSessions = `-- name: RevokeAllUserSessions :exec
@@ -191,5 +203,21 @@ WHERE id = $1::bigint
 
 func (q *Queries) RevokeSession(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, revokeSession, id)
+	return err
+}
+
+const revokeSessionFamily = `-- name: RevokeSessionFamily :exec
+WITH RECURSIVE descendants AS (
+    SELECT id FROM refresh_sessions WHERE id = $1::bigint
+    UNION
+    SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
+)
+UPDATE refresh_sessions SET revoked_at = NOW()
+WHERE id IN (SELECT id FROM descendants) AND revoked_at IS NULL
+`
+
+// Logout also revokes replacements created before its account lock was acquired.
+func (q *Queries) RevokeSessionFamily(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, revokeSessionFamily, id)
 	return err
 }

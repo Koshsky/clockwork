@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Koshsky/erp-backend/internal/auth/repository/sqlc"
@@ -26,6 +27,7 @@ const (
 // fakeSessionStore implements SessionRepository in memory: sessions keyed by
 // token hash with the same replaced_by rotation chain semantics as Postgres.
 type fakeSessionStore struct {
+	txMu            sync.Mutex
 	mu              sync.Mutex
 	nextID          int64
 	byHash          map[string]sqlc.FindSessionByHashRow
@@ -60,6 +62,12 @@ func (f *fakeSessionStore) addSession(
 	return row
 }
 
+func (f *fakeSessionStore) WithUserSessions(ctx context.Context, _ int64, work func(context.Context) error) error {
+	f.txMu.Lock()
+	defer f.txMu.Unlock()
+	return work(ctx)
+}
+
 func (f *fakeSessionStore) FindSessionByHash(_ context.Context, tokenHash string) (sqlc.FindSessionByHashRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -76,20 +84,29 @@ func (f *fakeSessionStore) FindSessionByReplacedBy(
 ) (sqlc.FindSessionByReplacedByRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var (
-		found sqlc.FindSessionByReplacedByRow
-		ok    bool
-	)
 	for _, row := range f.byHash {
-		if row.ReplacedBy == id && (!ok || row.ID < found.ID) {
-			found = sqlc.FindSessionByReplacedByRow(row)
-			ok = true
+		if !row.RevokedAt.Valid && row.ExpiresAt.After(time.Now()) && f.hasAncestor(row.ReplacedBy, id) {
+			return sqlc.FindSessionByReplacedByRow(row), nil
 		}
 	}
-	if !ok {
-		return sqlc.FindSessionByReplacedByRow{}, errors.New("no replacement session")
+	return sqlc.FindSessionByReplacedByRow{}, pgx.ErrNoRows
+}
+
+func (f *fakeSessionStore) hasAncestor(parent, id int64) bool {
+	for parent != 0 {
+		if parent == id {
+			return true
+		}
+		next := int64(0)
+		for _, candidate := range f.byHash {
+			if candidate.ID == parent {
+				next = candidate.ReplacedBy
+				break
+			}
+		}
+		parent = next
 	}
-	return found, nil
+	return false
 }
 
 func (f *fakeSessionStore) CreateSession(
@@ -124,6 +141,18 @@ func (f *fakeSessionStore) RevokeSession(_ context.Context, id int64) error {
 			row.RevokedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
 			f.byHash[hash] = row
 			break
+		}
+	}
+	return nil
+}
+
+func (f *fakeSessionStore) RevokeSessionFamily(_ context.Context, id int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for hash, row := range f.byHash {
+		if f.hasAncestor(row.ID, id) {
+			row.RevokedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
+			f.byHash[hash] = row
 		}
 	}
 	return nil
@@ -272,5 +301,35 @@ func TestRefreshTokenRotationChainsNewSession(t *testing.T) {
 	}
 	if len(store.created) == 0 || store.created[len(store.created)-1].ReplacedBy != cur.ID {
 		t.Fatalf("new session not chained to the rotated-away token: %+v", store.created)
+	}
+}
+
+func TestRefreshGraceFindsLiveBranch(t *testing.T) {
+	t.Parallel()
+	store := newFakeSessionStore()
+	old := store.addSession(hashToken("old-branch"), pgtype.Timestamptz{Time: time.Now(), Valid: true}, 0)
+	store.addSession(hashToken("revoked-branch"), pgtype.Timestamptz{Time: time.Now(), Valid: true}, old.ID)
+	store.addSession(hashToken("live-branch"), pgtype.Timestamptz{}, old.ID)
+	service := newTestAuthService(store)
+	result, err := service.RefreshToken(t.Context(), "old-branch")
+	if err != nil || result.RefreshToken == "" || store.revokedAllCalls != 0 {
+		t.Fatal("live branch did not permit a benign retry", err)
+	}
+}
+
+func TestLogoutRevokesConcurrentReplacement(t *testing.T) {
+	t.Parallel()
+	store := newFakeSessionStore()
+	store.addSession(hashToken("logout-old"), pgtype.Timestamptz{}, 0)
+	service := newTestAuthService(store)
+	result, err := service.RefreshToken(t.Context(), "logout-old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.Logout(t.Context(), "logout-old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.RefreshToken(t.Context(), result.RefreshToken); err == nil {
+		t.Fatal("logout left replacement active")
 	}
 }

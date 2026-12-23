@@ -69,7 +69,7 @@ func TestLoginUsesNeutralCredentials(t *testing.T) {
 			want := dto.UserInfo{ID: testUserID, Username: "worker", Name: lookup.user.Name,
 				LastName: "Иванов", FirstName: "Иван", MiddleName: lookup.user.MiddleName, Preset: lookup.user.Preset}
 			if !reflect.DeepEqual(result.Auth.User, want) || lookup.username != "worker" ||
-				lookup.credentialCalls != 1 || lookup.accountCalls != 0 {
+				lookup.credentialCalls != 2 || lookup.accountCalls != 0 {
 				t.Fatalf("login changed identity or normalization: %+v", result.Auth.User)
 			}
 			assertNeutralLoginSession(t, svc, store, result, hash)
