@@ -365,7 +365,7 @@ class WorkflowWiringTest(unittest.TestCase):
 class DesktopStorageWiringTest(unittest.TestCase):
     def test_native_storage_matrix_is_required_and_covers_all_target_systems(self):
         native = WorkflowWiringTest.jobs("ci-frontend.yml")["native-storage"]
-        self.assertIn("os: [ubuntu-latest, windows-latest, macos-latest]", native)
+        self.assertIn("os: [ubuntu-latest, windows-latest, macos-15]", native)
         self.assertIn("fail-fast: false", native)
         self.assertIn("node-version: 24", native)
         self.assertIn("xvfb-run -a node frontend/scripts/test-desktop-storage.cjs", native)
