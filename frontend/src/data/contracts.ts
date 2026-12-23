@@ -161,7 +161,7 @@ export type CommandOperations =
     'dependency.delete': Operation<{ taskId: number; id: number }, null>
     'assignment.create': Operation<DtoCreateAssignmentRequest, DtoAssignmentResponse>
     'assignment.delete': Operation<{ id: number }, null>
-    'resource.addMember': Operation<{ resourceId: number; userId: number }, null>
+    'resource.addMember': Operation<{ resourceId: number; userId: number; fromResourceId?: number }, null>
     'resource.removeMember': Operation<{ resourceId: number; userId: number }, null>
     'timesheet.assignRange': Operation<DateRange & { userId: number; stateId: number }, null>
     'timesheet.clearRange': Operation<DateRange & { userId: number; stateId?: number }, null>

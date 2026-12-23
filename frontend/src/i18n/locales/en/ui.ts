@@ -49,5 +49,6 @@ export default {
     critical: 'Critical',
     weekend: 'Day off',
     absencesTitle: 'Absent:',
+    absencesUnavailable: 'Absence details unavailable',
   },
 } satisfies Translation<typeof ru>

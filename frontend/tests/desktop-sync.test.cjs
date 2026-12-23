@@ -284,3 +284,24 @@ test('a late successful receipt cannot resurrect a revoked snapshot', async t =>
   assert.equal((await f.queue.cacheGet(base + '/planning/tasks')).status, 403)
   assert.equal((await f.queue.cacheGet(base + '/planning/tasks')).data.data, null)
 })
+
+
+test('periodic pull refreshes observed windows and preserves unobserved historical snapshots', async t => {
+  const f = await fixture(t), historical = []
+  for (let i = 0; i < 150; i++) {
+    const day = new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)
+    const key = base + '/user/7/days?start_date=' + day + '&end_date=' + day
+    historical.push(key)
+  }
+  const value = { ts: 1, data: { data: [] } }
+  await f.repo.cacheCommit({ changes: historical.map(key => ({ key, expectedRevision: 0, baseline: value, projection: value, revisions: {} })) })
+  const observed = { operation: 'GET /user/{id}/days', path: { id: '7' }, query: { start_date: '2025-01-01', end_date: '2025-01-01' }, snapshotOnly: true }
+  await f.queue.api(observed, () => { throw new Error('No network during snapshot read') })
+  f.respond(request => request.operation === observed.operation ? wrapped([{ id: 1 }]) : null)
+  await f.sync.run(true)
+  assert.equal(f.calls.filter(request => request.operation === observed.operation).length, 1)
+  assert.deepEqual((await f.repo.cacheRead({ key: historical[0] })).baseline.data.data, [{ id: 1 }])
+  assert.equal((await f.repo.cacheRead({ key: historical[149] })).revision, 1)
+  f.advance(); await f.sync.run()
+  assert.equal(f.calls.filter(request => request.operation === observed.operation).length, 2)
+})

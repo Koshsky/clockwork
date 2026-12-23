@@ -16,6 +16,8 @@ export default {
       allPresets: 'Все роли',
     },
     emptyFound: 'Ничего не найдено',
+    count: '{shown} из {total}',
+    incomplete: 'Не удалось загрузить полный список пользователей. Повторите попытку.',
     create: 'Создать пользователя',
     action: {
       edit: 'Редактировать',

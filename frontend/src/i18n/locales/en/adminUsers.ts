@@ -16,6 +16,8 @@ export default {
       allPresets: 'All roles',
     },
     emptyFound: 'Nothing found',
+    count: '{shown} of {total}',
+    incomplete: 'The full user list could not be loaded. Please try again.',
     create: 'Create user',
     action: {
       edit: 'Edit',

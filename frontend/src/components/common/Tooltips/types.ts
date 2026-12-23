@@ -26,6 +26,7 @@ export interface UsageTooltipProps {
   available: number | null
   /** Absent resource members (for the "Absent:" section) */
   absentees?: { user_name?: string; state_name?: string; start_date?: string; end_date?: string }[]
+  absencesUnavailable?: boolean
 }
 
 /** Simple hint/state: title + rows + optional colored marker */

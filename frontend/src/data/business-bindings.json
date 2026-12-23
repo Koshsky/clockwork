@@ -457,10 +457,10 @@
     "name": "addMember",
     "client": "TimesheetResourcesApi",
     "method": "resourcesIdMembersPost",
-    "input": "{ resourceId: id, userId: body.user_id! }",
+    "input": "{ resourceId: id, userId: body.user_id!, fromResourceId: body.from_resource_id }",
     "arguments": [
       "input.resourceId",
-      "{ user_id: input.userId }"
+      "{ user_id: input.userId, from_resource_id: input.fromResourceId }"
     ],
     "request": {
       "route": "POST /resources/{id}/members",
@@ -468,7 +468,8 @@
         "id": "resourceId"
       },
       "bodyFields": {
-        "user_id": "userId"
+        "user_id": "userId",
+        "from_resource_id": "fromResourceId"
       }
     }
   },

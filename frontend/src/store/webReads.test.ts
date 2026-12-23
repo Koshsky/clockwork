@@ -286,3 +286,37 @@ it('invalidates cached and pending directory responses when real permissions cha
   expect(app.usersError).toBeNull()
   expect(fake.api.userAllGet).toHaveBeenCalledTimes(3)
 })
+
+it('removes old resource and employee rows on authoritative shrink, then requests the actual next offset', async () => {
+  const app = useAppStore(), ts = useTimesheetStore()
+  app.resources = [{ id: 8 }, { id: 9 }]; app.resourcesTotal = 3
+  ts.employees = [{ id: 2 }, { id: 3 }]; ts.employeesTotal = 3
+  ts.periodsByEmployee = { 2: [{ id: 1 }], 3: [{ id: 2 }] }
+  fake.api.resourcesGet.mockResolvedValueOnce(body({ items: [{ id: 9 }, { id: 10 }], total: 3 })).mockResolvedValueOnce(body({ items: [{ id: 11 }], total: 3 }))
+  fake.api.userGet.mockResolvedValueOnce(body({ items: [{ id: 3 }, { id: 4 }], total: 3 })).mockResolvedValueOnce(body({ items: [{ id: 5 }], total: 3 }))
+  await app.refreshResources(); await ts.refreshEmployees()
+  expect(app.resources.map(row => row.id)).toEqual([9, 10]); expect(ts.employees.map(row => row.id)).toEqual([3, 4])
+  expect(ts.periodsByEmployee[2]).toBeUndefined()
+  await app.loadMoreResources(); await ts.loadMoreEmployees()
+  expect(app.resources.map(row => row.id)).toEqual([9, 10, 11]); expect(ts.employees.map(row => row.id)).toEqual([3, 4, 5])
+  expect(app.resourcesHasMore).toBe(false); expect(ts.employeesHasMore).toBe(false)
+})
+it('loads users and candidate staff beyond the first 500-record page', async () => {
+  const first = Array.from({ length: 500 }, (_, i) => ({ id: i + 1 }))
+  const tail = [{ id: 501, name: 'Last candidate' }]
+  fake.api.userAccountsGet.mockResolvedValueOnce(body({ items: first, total: 501 })).mockResolvedValueOnce(body({ items: tail, total: 501 }))
+  fake.api.userGet.mockResolvedValueOnce(body({ items: first, total: 501 })).mockResolvedValueOnce(body({ items: tail, total: 501 }))
+  const app = useAppStore(); await app.loadAdminUsers(); await app.loadMyStaff()
+  expect(app.adminUsers).toHaveLength(501); expect(app.myStaff).toHaveLength(501)
+  expect(app.adminUsers[500]?.id).toBe(501); expect(app.myStaff[500]?.id).toBe(501)
+  expect(fake.api.userAccountsGet.mock.calls[1][5]).toBe(500)
+  expect(fake.api.userGet.mock.calls[1][5]).toBe(500)
+})
+it('clears stale absence details after denial while retaining known empty success', async () => {
+  const app = useAppStore(); app.absenceByResource = { 8: [{ user_name: 'Old' }] }
+  fake.api.resourcesIdAbsenceGet.mockRejectedValueOnce(forbidden()).mockResolvedValueOnce(body([]))
+  expect(await app.loadResourceAbsence(8, '2026-01-01', '2026-01-02')).toBe('forbidden')
+  expect(app.absenceByResource[8]).toBeUndefined()
+  expect(await app.loadResourceAbsence(8, '2026-01-01', '2026-01-02')).toBe('ok')
+  expect(app.absenceByResource[8]).toEqual([])
+})

@@ -106,7 +106,6 @@ function createSyncService({ storage, session, queue, powerMonitor, now = Date.n
       const pageRevisions = Object.fromEntries(items.flatMap(row => revisions['resource:' + row.id] ? [['resource:' + row.id, revisions['resource:' + row.id]]] : []))
       pages.push({ key, value: { ts: now(), ...(pages[0].value.status ? { status: pages[0].value.status } : {}), data: { data: { items, total: filtered.length }, error: {} } }, revisions: pageRevisions })
     }
-    if (pages.length > 128) throw new Error('SYNC_RESOURCE_LIMIT')
     if (!await queue.commitPull(pages, stamp, own)) again = true
     return { rows, revisions }
   }
@@ -124,12 +123,8 @@ function createSyncService({ storage, session, queue, powerMonitor, now = Date.n
     if (permissions.value.status) return
     const requests = new Map(), add = request => requests.set(requestKey(server, request), request)
     add({ operation: 'GET /user/{id}', path: { id: String(session.status().user.id) } })
-    for (const request of observed.values()) add(request)
+    for (const request of observed.values()) if (request.operation !== permissionRequest.operation && (request.operation !== 'GET /resources' || config.resources === false) && (request.operation !== 'GET /resources/{id}/members' || config.members !== false)) add(request)
     for (const [name, operation, query] of defaults) if (config[name] !== false) add({ operation, ...(query ? { query } : {}) })
-    for (const key of await queue.cacheKeys()) {
-      const request = requestFor(server, key)
-      if (request && !(request.operation === 'GET /resources/{id}/members' && config.members === false) && request.operation !== permissionRequest.operation && request.operation !== 'GET /resources') add(request)
-    }
     let done = 0
     progress = 0; emit()
     const roster = config.resources !== false ? await completeResources(own, stamp) : null
@@ -150,7 +145,6 @@ function createSyncService({ storage, session, queue, powerMonitor, now = Date.n
       if (!members || force || !saved || saved.status || now() - saved.ts >= intervalMs) {
         const before = queue.status().mutationRevision, row = await read(request, own)
         if (!await queue.commitPull([row], before, own)) again = true
-        else observed.delete(key)
       }
       progress = Math.round(++done / requests.size * 100); emit()
     }
@@ -214,8 +208,10 @@ function createSyncService({ storage, session, queue, powerMonitor, now = Date.n
   queue.installPull({ observe(request) {
     if (!identity() || !requestFor(session.status().server, requestKey(session.status().server, request))) return
     const key = requestKey(session.status().server, request)
-    if (observed.has(key) || observed.size >= 128) return
-    observed.set(key, { operation: request.operation, path: request.path || {}, query: request.query || {} }); again = Boolean(flight); schedule()
+    const known = observed.delete(key)
+    observed.set(key, { operation: request.operation, path: request.path || {}, query: request.query || {} })
+    if (observed.size > 128) observed.delete(observed.keys().next().value)
+    if (!known) { again = Boolean(flight); schedule() }
   } })
   timer = setInterval(() => { if (now() >= nextProbeAt && identity()) void run() }, Math.min(probeMs, intervalMs)); timer.unref?.()
   schedule()

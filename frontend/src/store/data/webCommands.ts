@@ -8,6 +8,7 @@ import { beginMutation } from '@/offline/mutationGuard'
 import { scheduleDomainRefresh } from '@/offline/sync'
 import { t } from '@/i18n'
 import { commandData, legacyFailure } from './legacyErrors'
+import { currentCommandIntent } from './commandIntent'
 
 export interface WebCommandOptions<T = unknown> {
   key: unknown
@@ -18,6 +19,7 @@ export interface WebCommandOptions<T = unknown> {
   sensitive?: boolean
   replayBatch?: boolean
   operationId?: string
+  intentId?: string
   call: (options: AxiosRequestConfig) => Promise<unknown>
   apply: (data: T | null) => void | Promise<void>
   onError: (message: string) => void
@@ -82,15 +84,23 @@ export async function retryUncertainCommand(id: string): Promise<void> {
 export function runWebCommand<T>(options: WebCommandOptions<T>): Promise<CommandResult<T | null>> {
   const ownScope = scope()
   // Secret-bearing commands are never retained as retry payloads or cache keys.
-  const key = signature([ownScope, options.sensitive ? ['sensitive', options.key] : options.key])
+  const intent = options.intentId ?? options.operationId ?? currentCommandIntent()
+  const key = signature([ownScope, intent, options.sensitive ? ['sensitive', options.key] : options.key])
   const existing = operations.get(key)
-  if (existing?.flight) return existing.flight as Promise<CommandResult<T | null>>
-  if (existing?.retry && existing.current() && Date.now() - existing.started < 23 * 60 * 60 * 1000) return existing.retry() as Promise<CommandResult<T | null>>
-  if (existing?.terminal) {
-    const result = existing.terminal as CommandResult<T | null>
-    if (result.status === 'confirmed') operations.delete(key)
-    if ('error' in result) options.onError(result.error.message)
-    return Promise.resolve(result)
+  if (existing?.current()) {
+    if (existing.flight) return existing.flight as Promise<CommandResult<T | null>>
+    if (existing.retry && Date.now() - existing.started < 23 * 60 * 60 * 1000) return existing.retry() as Promise<CommandResult<T | null>>
+    if (existing.terminal) {
+      const result = existing.terminal as CommandResult<T | null>
+      if (result.status === 'confirmed') operations.delete(key)
+      if ('error' in result) options.onError(result.error.message)
+      return Promise.resolve(result)
+    }
+  } else if (existing) {
+    // A newer command invalidated this target revision. Keep a new action from
+    // consuming the old receipt, and never retry it against the newer state.
+    operations.delete(key)
+    uncertainCommands.value = uncertainCommands.value.filter(item => item.id !== existing.id)
   }
   const targets = (options.targets ?? [options.target ?? (options.entity && options.targetId != null && options.targetId >= 0 ? [options.entity, options.targetId] : options.key)]).map(target => signature([ownScope, target]))
   const revisions = targets.map(target => { const version = (versions.get(target) ?? 0) + 1; versions.set(target, version); return [target, version] as const })
@@ -125,8 +135,8 @@ export function runWebCommand<T>(options: WebCommandOptions<T>): Promise<Command
         const recovered = operation.terminal?.status === 'unknown'
         const result: CommandResult<T | null> = { status: 'confirmed', data, operationId: operation.id }
         dismiss()
-        if (recovered) {
-          // The original editor can acknowledge the retry without creating a second object.
+        if (recovered && intent && operation.current()) {
+          // Only the original editor may acknowledge its recovered command.
           operation.retry = undefined
           operation.terminal = result
           operations.set(key, operation)
@@ -162,7 +172,7 @@ export function runWebCommand<T>(options: WebCommandOptions<T>): Promise<Command
     return flight
   }
   const dismiss = () => {
-    operations.delete(key)
+    if (operations.get(key) === operation) operations.delete(key)
     uncertainCommands.value = uncertainCommands.value.filter(item => item.id !== operation.id)
   }
   return run()

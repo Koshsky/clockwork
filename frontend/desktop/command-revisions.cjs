@@ -69,7 +69,7 @@ function revisionsFor(input, caches) {
       }
     }
     if (!keys.size) throw new Error('COMMAND_BASELINE_REQUIRED')
-  } else if (/^(PUT|DELETE|POST) \/resources\//.test(route)) add('resource', id)
+  } else if (/^(PUT|DELETE|POST) \/resources\//.test(route)) { add('resource', id); if (body.from_resource_id != null) add('resource', body.from_resource_id) }
   else if (route.includes('/timesheet/states')) keys.add('states')
   else if (route.includes('/days')) { add('user_days', id); keys.add('states') }
   const result = {}

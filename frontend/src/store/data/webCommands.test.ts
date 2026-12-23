@@ -186,7 +186,7 @@ it('does not suppress unrelated assignment confirmations on the same task', asyn
 it('lets the original editor acknowledge a manual retry without submitting a duplicate creation', async () => {
   let calls = 0
   axios.defaults.adapter = async config => { if (++calls === 1) throw new AxiosError('Lost', 'ERR_NETWORK', config); return success(config) }
-  const command = options(); await runWebCommand(command); await retryUncertainCommand('operation-1')
+  const command = { ...options(), intentId: 'editor-1' }; await runWebCommand(command); await retryUncertainCommand('operation-1')
   expect((await runWebCommand(command)).status).toBe('confirmed')
   expect(calls).toBe(2); expect(command.apply).toHaveBeenCalledOnce()
 })
@@ -204,4 +204,31 @@ it('allows an explicitly checked result to release a command that cannot be safe
   dismissUncertainCommand('operation-1')
   expect((await runWebCommand(command)).status).toBe('confirmed')
   expect(command.call).toHaveBeenCalledTimes(2)
+})
+
+it('does not consume an old confirmation on an A → retry → B → A sequence', async () => {
+  const payloads: string[] = []
+  axios.defaults.adapter = async config => {
+    payloads.push(JSON.parse(config.data).title)
+    if (payloads.length === 1) throw new AxiosError('Lost', 'ERR_NETWORK', config)
+    return success(config)
+  }
+  const command = (title: string) => ({ ...options(), intentId: 'editor-1', key: ['task.update', 7, title], call: (request: AxiosRequestConfig) => axios.put('/api/v1/task/7', { title }, request) })
+  await runWebCommand(command('A')); await retryUncertainCommand('operation-1')
+  await runWebCommand(command('B')); await runWebCommand(command('A'))
+  expect(payloads).toEqual(['A', 'A', 'B', 'A'])
+})
+it('does not share recovered confirmation across separately opened editors', async () => {
+  let calls = 0
+  axios.defaults.adapter = async config => { if (++calls === 1) throw new AxiosError('Lost', 'ERR_NETWORK', config); return success(config) }
+  await runWebCommand({ ...options(), intentId: 'first-editor' }); await retryUncertainCommand('operation-1')
+  await runWebCommand({ ...options(), intentId: 'second-editor' })
+  expect(calls).toBe(3)
+})
+it('treats a new unscoped action after manual recovery as a new command', async () => {
+  let calls = 0
+  axios.defaults.adapter = async config => { if (++calls === 1) throw new AxiosError('Lost', 'ERR_NETWORK', config); return success(config) }
+  await runWebCommand(options()); await retryUncertainCommand('operation-1')
+  await runWebCommand(options())
+  expect(calls).toBe(3)
 })

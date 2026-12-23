@@ -155,7 +155,7 @@ export function sanitizeSvg(raw: unknown): string | null {
   })
   // Keep the invalid-override fallback. Safety comes from the sanitized DOM,
   // including when the sanitizer did not record a removed node.
-  if (DOMPurify.removed.some(entry => 'attribute' in entry || entry.element.nodeType !== 8)) return null
+  if (!fragment || DOMPurify.removed.some(entry => 'attribute' in entry || entry.element.nodeType !== 8)) return null
   const nodes = [...fragment.childNodes].filter(node => node.nodeType !== 8 && (node.nodeType !== 3 || node.textContent?.trim()))
   if (nodes.length !== 1 || !(nodes[0] instanceof Element)) return null
   const svg = nodes[0]

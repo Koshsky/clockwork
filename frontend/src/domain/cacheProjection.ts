@@ -20,6 +20,7 @@ import type {
 import { updatePeriodAvailability } from './periodAvailability'
 import { replaceEmployeeAbsences, applyRangeSplit, type PutPeriodFields } from './timesheet'
 import { addResourceAssignment } from './planning'
+import { resolveTaskMove, resolveEdges, type DependencyEdge, type TaskDates } from './dependencies'
 
 export interface ProjectionEntry {
   method: string
@@ -57,6 +58,8 @@ interface CachedEntryLike {
 interface ListPayload<T> {
   items: T[]
   total?: number
+  offset?: number
+  limit?: number
 }
 
 /**
@@ -64,6 +67,7 @@ interface ListPayload<T> {
  * All optional — only the fields this module consumes are declared.
  */
 interface MutationBody {
+  cascade?: boolean
   code?: string
   title?: string
   name?: string
@@ -88,6 +92,7 @@ interface MutationBody {
   resource_id?: number
   quantity?: number
   user_id?: number
+  from_resource_id?: number
   state_id?: number
   is_available?: boolean
 }
@@ -160,24 +165,47 @@ function applyListMutation<T extends { id?: number }>(
   payload: ListPayload<T>,
   entry: ProjectionEntry,
   makeItem: (body: MutationBody | undefined, tempId?: number) => T | undefined,
+  query?: URLSearchParams,
 ): void {
   const items = payload.items
   const body = entry.body as MutationBody | undefined
   const id = entryId(entry)
   const method = (entry.method || '').toUpperCase()
+  const matches = (item: T): boolean => {
+    const row = item as T & MutationBody
+    for (const [field, value] of query ?? []) {
+      if (field === 'limit' || field === 'offset') continue
+      if (field === 'owner_id' && (value === '0' || value === '')) continue
+      if (field === 'search') {
+        if (![row.name, row.username].some(text => text?.toLowerCase().includes(value.toLowerCase()))) return false
+      } else if (String(row[field as keyof MutationBody] ?? '') !== value) return false
+    }
+    return true
+  }
+  const offset = Number(query?.get('offset') ?? payload.offset ?? 0)
+  const limit = Number(query?.get('limit') ?? payload.limit ?? (query ? 50 : Number.MAX_SAFE_INTEGER))
   switch (method) {
     case 'POST': {
       const item = makeItem(body, entry.tempId)
-      if (item && !items.some((x) => x.id === item.id)) {
-        items.push(item)
-        payload.total = (payload.total ?? items.length - 1) + 1
+      if (item && matches(item) && !items.some((x) => x.id === item.id)) {
+        const total = payload.total ?? items.length
+        if (offset + items.length >= total && items.length < limit) items.push(item)
+        payload.total = total + 1
       }
       break
     }
     case 'PUT': {
       if (id == null) break
       const i = items.findIndex((x) => x.id === id)
-      if (i >= 0) items[i] = { ...items[i], ...(body ?? {}) }
+      if (i >= 0) {
+        const updated = { ...items[i], ...(body ?? {}) }
+        // Existing rows may match inherited filters not represented in their DTO.
+        const changedFilter = [...query ?? []].some(([field]) => field in (body ?? {}))
+        if (changedFilter && !matches(updated)) {
+          items.splice(i, 1)
+          payload.total = Math.max(0, (payload.total ?? items.length + 1) - 1)
+        } else items[i] = updated
+      }
       break
     }
     case 'DELETE': {
@@ -199,10 +227,10 @@ function listApplier<T extends { id?: number }>(
   make: (b: MutationBody | undefined, tempId?: number) => T | undefined,
 ) {
   return (entry: ProjectionEntry): Promise<void> =>
-    forEachCacheKey((p) => p === path, (cachedBody) => {
+    forEachCacheKey((p) => p === path, (cachedBody, key) => {
       const data = cachedBody.data as ListPayload<T> | undefined
       if (!data || !Array.isArray(data.items)) return
-      applyListMutation(data, entry, make)
+      applyListMutation(data, entry, make, new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams)
     })
 }
 
@@ -423,7 +451,12 @@ async function applyPlanningTasks(
           const tasks = pr.tasks ?? []
           const i = tasks.findIndex((x) => x.id === id)
           if (i >= 0) {
-            tasks[i] = { ...tasks[i], ...(body ?? {}) }
+            const { cascade, ...patch } = body ?? {}
+            const dates = cascade && patch.start_date && patch.end_date
+              ? resolveTaskMove(taskDates(pr), taskEdges(pr), id, patch.start_date, patch.end_date)
+              : undefined
+            tasks[i] = { ...tasks[i], ...patch }
+            if (dates) for (const task of tasks) Object.assign(task, dates.get(task.id!))
             return
           }
           const t = tasks.find((x) => (x.subtasks ?? []).some((s) => s.id === id))
@@ -627,14 +660,22 @@ async function applyPeriod(entry: ProjectionEntry): Promise<void> {
   const unique = [...new Map(before.map(period => [JSON.stringify(period), period])).values()], after = change(unique)
   await forEachCacheKey(path => path === `/api/v1/user/${employeeId}/days` || path === '/api/v1/user/days' || path === '/api/v1/timesheet/calendar' || /^\/api\/v1\/resources\/\d+\/absence$/.test(path), (saved, key) => {
     const path = pathnameOf(key)
-    if (path === `/api/v1/user/${employeeId}/days` && Array.isArray(saved.data)) saved.data = change(saved.data as DtoUserStateResponse[])
-    if (path === '/api/v1/user/days' && Array.isArray(saved.data)) for (const row of saved.data as DtoUserStatesResponse[]) if (row.user_id === employeeId) row.days = change(row.days ?? [])
+    const query = new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams
+    const windowStart = query.get('start_date'), windowEnd = query.get('end_date')
+    const inWindow = (period: { start_date?: string; end_date?: string }) =>
+      (!windowStart || !period.end_date || period.end_date >= windowStart) && (!windowEnd || !period.start_date || period.start_date <= windowEnd)
+    const affected = inWindow({ start_date: from, end_date: to }) || unique.some(period =>
+      inWindow(period) && !!period.start_date && !!period.end_date && period.start_date <= to && period.end_date >= from)
+    if (!affected) return
+    const windowChange = (periods: DtoUserStateResponse[]) => change(periods).filter(inWindow)
+    if (path === `/api/v1/user/${employeeId}/days` && Array.isArray(saved.data)) saved.data = windowChange(saved.data as DtoUserStateResponse[])
+    if (path === '/api/v1/user/days' && Array.isArray(saved.data)) for (const row of saved.data as DtoUserStatesResponse[]) if (row.user_id === employeeId) row.days = windowChange(row.days ?? [])
     if (path === '/api/v1/timesheet/calendar') {
       const data = saved.data as { resources?: DtoResourceCalendar[] } | undefined
       if (data?.resources) for (const id of resources) data.resources = updatePeriodAvailability(data.resources, id, unique, after, from, to)
     }
     const absence = path.match(/\/resources\/(\d+)\/absence$/)
-    if (absence && resources.has(Number(absence[1])) && Array.isArray(saved.data)) saved.data = replaceEmployeeAbsences(saved.data as DtoResourceAbsenceResponse[], after, employeeId, employeeName)
+    if (absence && resources.has(Number(absence[1])) && Array.isArray(saved.data)) saved.data = replaceEmployeeAbsences(saved.data as DtoResourceAbsenceResponse[], after.filter(inWindow), employeeId, employeeName)
   })
 }
 
@@ -683,11 +724,18 @@ async function applyMembers(entry: ProjectionEntry): Promise<void> {
       if (i >= 0) data.splice(i, 1)
     }
   })
+  if (method === 'POST' && body?.from_resource_id != null) {
+    await forEachCacheKey(p => p === `/api/v1/resources/${body.from_resource_id}/members`, cached => {
+      if (Array.isArray(cached.data)) cached.data = (cached.data as DtoResourceMemberResponse[]).filter(row => row.id !== body.user_id)
+    })
+  }
   // Member counter in the resources reference
   if (method === 'POST' || method === 'DELETE') {
     await forEachCacheKey((p) => p === '/api/v1/resources', (cachedBody) => {
       const data = cachedBody.data as { items?: DtoResourceResponse[] } | undefined
       const res = data?.items?.find((r) => r.id === resourceId)
+      const source = data?.items?.find(r => r.id === body?.from_resource_id)
+      if (method === 'POST' && source && source !== res) source.employees_count = Math.max(0, (source.employees_count ?? 0) - 1)
       if (!res) return
       if (method === 'POST') res.employees_count = (res.employees_count ?? 0) + 1
       else res.employees_count = Math.max(0, (res.employees_count ?? 0) - 1)
@@ -730,8 +778,15 @@ async function applyProcessTaskAggregate(entry: ProjectionEntry): Promise<void> 
     } else if (entry.method === 'DELETE') data.processes = data.processes.filter(process => process.id !== id)
   })
 }
+function taskDates(process: DtoDetailedProcess): TaskDates[] {
+  return (process.tasks ?? []).filter(task => task.id != null && task.start_date && task.end_date)
+    .map(task => ({ id: task.id!, start_date: task.start_date!, end_date: task.end_date! }))
+}
+function taskEdges(process: DtoDetailedProcess): DependencyEdge[] {
+  return (process.dependencies ?? []) as DependencyEdge[]
+}
 async function applyOrderOrDependency(entry: ProjectionEntry): Promise<void> {
-  const body = entry.body as { ids?: number[]; project_id?: number; process_id?: number; depends_on_task_id?: number; type?: string } | undefined
+  const body = entry.body as { ids?: number[]; project_id?: number; process_id?: number; depends_on_task_id?: number; type?: string; cascade?: boolean } | undefined
   const ordered = <T extends { id?: number }>(rows: T[]) => {
     const order = new Map((body?.ids ?? []).map((id, index) => [id, index]))
     return [...rows].sort((left, right) => (order.get(left.id!) ?? rows.length) - (order.get(right.id!) ?? rows.length))
@@ -751,8 +806,12 @@ async function applyOrderOrDependency(entry: ProjectionEntry): Promise<void> {
     if (!process) return
     process.dependencies ??= []
     if (entry.method === 'POST' && !process.dependencies.some(item => item.id === entry.tempId)) process.dependencies.push({ id: entry.tempId, task_id: taskId, depends_on_task_id: body?.depends_on_task_id, type: body?.type })
-    if (entry.method === 'PUT') { const dependency = process.dependencies.find(item => item.id === dependencyId); if (dependency) Object.assign(dependency, body) }
+    if (entry.method === 'PUT') { const dependency = process.dependencies.find(item => item.id === dependencyId); if (dependency) dependency.type = body?.type }
     if (entry.method === 'DELETE') process.dependencies = process.dependencies.filter(item => item.id !== dependencyId)
+    if (body?.cascade) {
+      const dates = resolveEdges(taskDates(process), taskEdges(process))
+      for (const task of process.tasks ?? []) Object.assign(task, dates.get(task.id!))
+    }
   })
 }
 async function applyToCache(entry: ProjectionEntry): Promise<void> {

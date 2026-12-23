@@ -149,8 +149,8 @@ async function refreshAfterMutation() {
 
 <template>
   <section class="up">
-    <p v-if="adminUsersLoading && !adminUsers.length" class="up-st">{{ t('common.loading') }}</p>
-    <p v-if="adminUsersError && !adminUsers.length" class="up-st er">{{ adminUsersError }}</p>
+    <p v-if="adminUsersLoading" class="up-st" role="status">{{ t('common.loading') }}</p>
+    <p v-if="adminUsersError" class="up-st er" role="alert">{{ adminUsersError }}</p>
 
     <!--
       The table frame (header and the filter row) stays visible even when the
@@ -169,6 +169,7 @@ async function refreshAfterMutation() {
       @row-contextmenu="(e, row) => onRowContextMenu(e, asUser(row))"
     >
       <template #actions>
+        <span v-if="!adminUsersLoading && !adminUsersError">{{ t('adminUsers.users.count', { shown: filteredUsers.length, total: adminUsers.length }) }}</span>
         <HintButton hint="users" />
         <button v-if="rbac.can('user_admin', 'create')" type="button" class="up-add" @click="router.push('/users/new')">
           {{ t('adminUsers.users.create') }}

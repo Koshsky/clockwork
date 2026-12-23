@@ -54,9 +54,9 @@ function createCommandQueue({ storage, session, diagnostics, now = Date.now, ret
   async function all(repository) {
     const result = []; let after = 0
     for (;;) {
-      const batch = await repository.queue({ limit: 4, after })
+      const batch = await repository.queue({ limit: 100, after })
       result.push(...batch.filter(row => row.http && !row.http.discarded))
-      if (batch.length < 4) return result
+      if (batch.length < 100) return result
       after = batch.at(-1).sequence
     }
   }
@@ -358,8 +358,8 @@ function createCommandQueue({ storage, session, diagnostics, now = Date.now, ret
         if (!current(own)) break
         if (!force && !automaticNow && !selected.has(saved.operationId)) continue
         // Re-read dependencies after each acknowledgement in the same batch.
-        const entry = (await all(repository)).find(row => row.operationId === saved.operationId)
-        if (!entry || !entry.ready || !['queued', 'unknown'].includes(entry.status) || entry.http.retryAt > now() && (!force || entry.http.error?.code === 'COMMAND_RATE_LIMIT')) continue
+        const entry = (await repository.queue({ operationId: saved.operationId }))[0]
+        if (!entry?.http || entry.http.discarded || !entry.ready || !['queued', 'unknown'].includes(entry.status) || entry.http.retryAt > now() && (!force || entry.http.error?.code === 'COMMAND_RATE_LIMIT')) continue
         try {
           if (!await send(repository, entry, own, capability.data.data)) break
         } catch (error) {
@@ -601,10 +601,10 @@ function createCommandQueue({ storage, session, diagnostics, now = Date.now, ret
       const root = session.status().server, route = require('./api-routes.json').find(row => row.operation === request.operation)
       let path = route.path; for (const [name, id] of Object.entries(request.path || {})) path = path.replace('{' + name + '}', encodeURIComponent(String(id)))
       const query = new URLSearchParams(request.query || {}), key = root + path + (query.size ? '?' + query : ''), own = identity
+      pullOwner?.observe?.(request)
       if (request.snapshotOnly) {
         const cached = await readCache(key, own)
         if (cached) return { status: cached.projection.status || 200, data: exposed(cached, key).data, baseline: exposed(cached, key).baseline, localSnapshot: true }
-        pullOwner?.observe?.(request)
         return { status: 503, data: { data: null, error: { code: 'LOCAL_SNAPSHOT_MISSING' } } }
       }
       const stamp = await beginRead(key, own)

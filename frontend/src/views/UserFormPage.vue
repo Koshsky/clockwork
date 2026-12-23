@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createCommandIntent, withCommandIntent } from '@/store/data/commandIntent'
 import { applicationData } from '@/store/data/uiServices'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -66,12 +67,15 @@ const loginTouched = ref(false)
  *  reported by the global toast (http.ts). */
 const error = ref<string | null>(null)
 const busy = ref(false)
+let formIntent = createCommandIntent()
 /** Edit mode: the user list is loaded before the form is shown */
 const loadingEdit = ref(isEdit.value && adminUsers.value.length === 0)
 /** Edit mode: the user was not found (bad id / no rights / load error) */
 const missing = ref(false)
 /** The user's manager_id at load time — to detect a change on save */
 const savedManagerId = ref<number | null>(null)
+const savedHireDate = ref('')
+const savedTerminationDate = ref('')
 /** Username of the edited user at load (null in create mode). */
 const savedLogin = ref<string | null>(null)
 /** true after the first submit attempt — enables the validation message */
@@ -118,6 +122,8 @@ function fillForm(u: DtoAdminUserResponse) {
   form.position = u.position ?? ''
   form.hireDate = u.hire_date ?? ''
   form.terminationDate = u.termination_date ?? ''
+  savedHireDate.value = form.hireDate
+  savedTerminationDate.value = form.terminationDate
   savedManagerId.value = u.manager_id ?? null
   // Current login at load — the reserved-name exception: an unchanged reserved
   // login (e.g. the seeded "admin") stays editable; assigning/renaming to a
@@ -277,6 +283,7 @@ async function onSubmit() {
     return
   }
   busy.value = true
+  profileSaved.value = false
   try {
     const common = {
       last_name: form.lastName.trim(),
@@ -285,7 +292,6 @@ async function onSubmit() {
     if (isEdit.value) {
       const id = editingUserId.value
       if (id == null) return
-      // Empty strings clear the fields (unlike undefined, which keeps the value)
       const patch: DtoUpdateUserRequest = {
         ...common,
         middle_name: form.middleName.trim(),
@@ -294,19 +300,22 @@ async function onSubmit() {
       }
       // Changing the preset is admin-only (service); a non-admin does not send it
       if (canManageUserRights.value) patch.preset = form.preset
-      if (form.hireDate) patch.hire_date = form.hireDate
-      if (form.terminationDate) patch.termination_date = form.terminationDate
-      const ok = await app.updateUser(id, patch)
+      if (form.hireDate !== savedHireDate.value) patch.hire_date = form.hireDate || null
+      if (form.terminationDate !== savedTerminationDate.value) patch.termination_date = form.terminationDate || null
+      const ok = await withCommandIntent(formIntent, () => app.updateUser(id, patch))
       const nextManager = form.managerId === '' ? null : Number(form.managerId)
       // A failed save is reported by the global toast (http.ts); the page
       // stays open with the entered values for a retry.
-      if (ok && nextManager !== savedManagerId.value) await app.updateManager(id, nextManager)
       if (!ok) return
+      savedHireDate.value = form.hireDate
+      savedTerminationDate.value = form.terminationDate
+      if (nextManager !== savedManagerId.value && !await withCommandIntent(formIntent, () => app.updateManager(id, nextManager))) return
       // Saving the profile does NOT close the page (access permissions live on
       // the separate /edit/access page); on a repeated save the manager counts
       // as already saved.
       savedManagerId.value = nextManager
       profileSaved.value = true
+      formIntent = createCommandIntent()
       return
     }
     const payload: DtoCreateUserRequest = {
@@ -333,7 +342,7 @@ async function onSubmit() {
     if (form.hireDate) payload.hire_date = form.hireDate
     if (form.terminationDate) payload.termination_date = form.terminationDate
     if (form.managerId !== '') payload.manager_id = Number(form.managerId)
-    const res = await app.createUser(payload)
+    const res = await withCommandIntent(formIntent, () => app.createUser(payload))
     if (res && res.user) {
       if (res.password) {
         passwordModal.value = {

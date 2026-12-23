@@ -5,6 +5,7 @@ exports.createCacheApplier = createCacheApplier;
 const periodAvailability_1 = require("./command-periodAvailability.cjs");
 const timesheet_1 = require("./command-timesheet.cjs");
 const planning_1 = require("./command-planning.cjs");
+const dependencies_1 = require("./command-dependencies.cjs");
 function createCacheApplier(cache) {
     const idbKeys = (_store) => cache.keys();
     const idbGet = (_store, key) => cache.get(key);
@@ -44,17 +45,37 @@ function createCacheApplier(cache) {
         }
     }
     /** Mutation for a listing { items, total } */
-    function applyListMutation(payload, entry, makeItem) {
+    function applyListMutation(payload, entry, makeItem, query) {
         const items = payload.items;
         const body = entry.body;
         const id = entryId(entry);
         const method = (entry.method || '').toUpperCase();
+        const matches = (item) => {
+            const row = item;
+            for (const [field, value] of query ?? []) {
+                if (field === 'limit' || field === 'offset')
+                    continue;
+                if (field === 'owner_id' && (value === '0' || value === ''))
+                    continue;
+                if (field === 'search') {
+                    if (![row.name, row.username].some(text => text?.toLowerCase().includes(value.toLowerCase())))
+                        return false;
+                }
+                else if (String(row[field] ?? '') !== value)
+                    return false;
+            }
+            return true;
+        };
+        const offset = Number(query?.get('offset') ?? payload.offset ?? 0);
+        const limit = Number(query?.get('limit') ?? payload.limit ?? (query ? 50 : Number.MAX_SAFE_INTEGER));
         switch (method) {
             case 'POST': {
                 const item = makeItem(body, entry.tempId);
-                if (item && !items.some((x) => x.id === item.id)) {
-                    items.push(item);
-                    payload.total = (payload.total ?? items.length - 1) + 1;
+                if (item && matches(item) && !items.some((x) => x.id === item.id)) {
+                    const total = payload.total ?? items.length;
+                    if (offset + items.length >= total && items.length < limit)
+                        items.push(item);
+                    payload.total = total + 1;
                 }
                 break;
             }
@@ -62,8 +83,17 @@ function createCacheApplier(cache) {
                 if (id == null)
                     break;
                 const i = items.findIndex((x) => x.id === id);
-                if (i >= 0)
-                    items[i] = { ...items[i], ...(body ?? {}) };
+                if (i >= 0) {
+                    const updated = { ...items[i], ...(body ?? {}) };
+                    // Existing rows may match inherited filters not represented in their DTO.
+                    const changedFilter = [...query ?? []].some(([field]) => field in (body ?? {}));
+                    if (changedFilter && !matches(updated)) {
+                        items.splice(i, 1);
+                        payload.total = Math.max(0, (payload.total ?? items.length + 1) - 1);
+                    }
+                    else
+                        items[i] = updated;
+                }
                 break;
             }
             case 'DELETE': {
@@ -81,11 +111,11 @@ function createCacheApplier(cache) {
         }
     }
     function listApplier(path, make) {
-        return (entry) => forEachCacheKey((p) => p === path, (cachedBody) => {
+        return (entry) => forEachCacheKey((p) => p === path, (cachedBody, key) => {
             const data = cachedBody.data;
             if (!data || !Array.isArray(data.items))
                 return;
-            applyListMutation(data, entry, make);
+            applyListMutation(data, entry, make, new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams);
         });
     }
     // Synthesize created objects from the request body (with a temporary id)
@@ -324,7 +354,14 @@ function createCacheApplier(cache) {
                         const tasks = pr.tasks ?? [];
                         const i = tasks.findIndex((x) => x.id === id);
                         if (i >= 0) {
-                            tasks[i] = { ...tasks[i], ...(body ?? {}) };
+                            const { cascade, ...patch } = body ?? {};
+                            const dates = cascade && patch.start_date && patch.end_date
+                                ? (0, dependencies_1.resolveTaskMove)(taskDates(pr), taskEdges(pr), id, patch.start_date, patch.end_date)
+                                : undefined;
+                            tasks[i] = { ...tasks[i], ...patch };
+                            if (dates)
+                                for (const task of tasks)
+                                    Object.assign(task, dates.get(task.id));
                             return;
                         }
                         const t = tasks.find((x) => (x.subtasks ?? []).some((s) => s.id === id));
@@ -556,12 +593,19 @@ function createCacheApplier(cache) {
         const unique = [...new Map(before.map(period => [JSON.stringify(period), period])).values()], after = change(unique);
         await forEachCacheKey(path => path === `/api/v1/user/${employeeId}/days` || path === '/api/v1/user/days' || path === '/api/v1/timesheet/calendar' || /^\/api\/v1\/resources\/\d+\/absence$/.test(path), (saved, key) => {
             const path = pathnameOf(key);
+            const query = new URL(stripUserPrefix(key), 'https://cache.invalid').searchParams;
+            const windowStart = query.get('start_date'), windowEnd = query.get('end_date');
+            const inWindow = (period) => (!windowStart || !period.end_date || period.end_date >= windowStart) && (!windowEnd || !period.start_date || period.start_date <= windowEnd);
+            const affected = inWindow({ start_date: from, end_date: to }) || unique.some(period => inWindow(period) && !!period.start_date && !!period.end_date && period.start_date <= to && period.end_date >= from);
+            if (!affected)
+                return;
+            const windowChange = (periods) => change(periods).filter(inWindow);
             if (path === `/api/v1/user/${employeeId}/days` && Array.isArray(saved.data))
-                saved.data = change(saved.data);
+                saved.data = windowChange(saved.data);
             if (path === '/api/v1/user/days' && Array.isArray(saved.data))
                 for (const row of saved.data)
                     if (row.user_id === employeeId)
-                        row.days = change(row.days ?? []);
+                        row.days = windowChange(row.days ?? []);
             if (path === '/api/v1/timesheet/calendar') {
                 const data = saved.data;
                 if (data?.resources)
@@ -570,7 +614,7 @@ function createCacheApplier(cache) {
             }
             const absence = path.match(/\/resources\/(\d+)\/absence$/);
             if (absence && resources.has(Number(absence[1])) && Array.isArray(saved.data))
-                saved.data = (0, timesheet_1.replaceEmployeeAbsences)(saved.data, after, employeeId, employeeName);
+                saved.data = (0, timesheet_1.replaceEmployeeAbsences)(saved.data, after.filter(inWindow), employeeId, employeeName);
         });
     }
     /** User fields from the /api/v1/users reference cache (offline member addition) */
@@ -624,11 +668,20 @@ function createCacheApplier(cache) {
                     data.splice(i, 1);
             }
         });
+        if (method === 'POST' && body?.from_resource_id != null) {
+            await forEachCacheKey(p => p === `/api/v1/resources/${body.from_resource_id}/members`, cached => {
+                if (Array.isArray(cached.data))
+                    cached.data = cached.data.filter(row => row.id !== body.user_id);
+            });
+        }
         // Member counter in the resources reference
         if (method === 'POST' || method === 'DELETE') {
             await forEachCacheKey((p) => p === '/api/v1/resources', (cachedBody) => {
                 const data = cachedBody.data;
                 const res = data?.items?.find((r) => r.id === resourceId);
+                const source = data?.items?.find(r => r.id === body?.from_resource_id);
+                if (method === 'POST' && source && source !== res)
+                    source.employees_count = Math.max(0, (source.employees_count ?? 0) - 1);
                 if (!res)
                     return;
                 if (method === 'POST')
@@ -681,6 +734,13 @@ function createCacheApplier(cache) {
                 data.processes = data.processes.filter(process => process.id !== id);
         });
     }
+    function taskDates(process) {
+        return (process.tasks ?? []).filter(task => task.id != null && task.start_date && task.end_date)
+            .map(task => ({ id: task.id, start_date: task.start_date, end_date: task.end_date }));
+    }
+    function taskEdges(process) {
+        return (process.dependencies ?? []);
+    }
     async function applyOrderOrDependency(entry) {
         const body = entry.body;
         const ordered = (rows) => {
@@ -715,10 +775,15 @@ function createCacheApplier(cache) {
             if (entry.method === 'PUT') {
                 const dependency = process.dependencies.find(item => item.id === dependencyId);
                 if (dependency)
-                    Object.assign(dependency, body);
+                    dependency.type = body?.type;
             }
             if (entry.method === 'DELETE')
                 process.dependencies = process.dependencies.filter(item => item.id !== dependencyId);
+            if (body?.cascade) {
+                const dates = (0, dependencies_1.resolveEdges)(taskDates(process), taskEdges(process));
+                for (const task of process.tasks ?? [])
+                    Object.assign(task, dates.get(task.id));
+            }
         });
     }
     async function applyToCache(entry) {

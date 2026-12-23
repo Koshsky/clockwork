@@ -31,6 +31,7 @@ interface CellUsage {
   available: number | null
   isWeekend: boolean
   absentees: DtoResourceAbsenceResponse[]
+  absencesUnavailable: boolean
 }
 
 /** Resource absences overlapping at least one day of the cell range */
@@ -44,6 +45,7 @@ function cellUsage(resourceId: number, start: Date, end: Date): CellUsage {
   return {
     ...resourceCellUsage(resourceId, start, end, props.usageFn, props.availableFn),
     absentees: cellAbsentees(resourceId, start, end),
+    absencesUnavailable: props.absenceByResource != null && props.absenceByResource[resourceId] == null,
   }
 }
 
@@ -117,7 +119,7 @@ const selectedDate = computed(() => props.selectedCell ? fmtDate(props.selectedC
           @click.stop="emit('inspect', rc.res.id, visibleCells[k].start, visibleCells[k].end)"
           :style="{ left: visibleCells[k].left, width: t.cellPx + 'px' }"
         >
-          <UsageCell :used="u.used" :available="u.available" :isWeekend="u.isWeekend" :show-text="showText" :absentees="u.absentees" :context-key="visibleCells[k].contextKey" />
+          <UsageCell :used="u.used" :available="u.available" :isWeekend="u.isWeekend" :show-text="showText" :absentees="u.absentees" :absences-unavailable="u.absencesUnavailable" :context-key="visibleCells[k].contextKey" />
         </button>
       </div>
     </template>

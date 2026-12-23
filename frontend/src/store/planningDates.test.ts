@@ -6,7 +6,7 @@
  * store learns the new dates, so a row patched only after the PUT and the
  * following silent reload makes the bar snap back to its old span and then jump
  * to the dropped one — the reported "bars jump when moving projects/processes".
- * Task bars never had the defect: `moveTask` → `persistDatePatches` already
+ * Task bars never had the defect: `moveTask` → local date preview already
  * mutates the rows synchronously, in the same tick as the pointer-up handler.
  *
  * What is asserted here is therefore the SYNCHRONOUS contract — the store row
@@ -443,7 +443,7 @@ describe('task drag and resize persistence', () => {
     const pending = planning.moveTask(7, start_date, end_date)
     const row = planning.taskPlanning!.processes![0].tasks![0]
     expect(row).toMatchObject({ start_date, end_date })
-    expect(api.taskIdPut).toHaveBeenCalledExactlyOnceWith(7, { start_date, end_date }, expect.objectContaining({ headers: { 'Idempotency-Key': expect.any(String) } }))
+    expect(api.taskIdPut).toHaveBeenCalledExactlyOnceWith(7, { start_date, end_date, cascade: true }, expect.objectContaining({ headers: { 'Idempotency-Key': expect.any(String) } }))
     accept(payload({ ...original }))
     await expect(pending).resolves.toBe(true)
     expect(row).toMatchObject(original)
@@ -457,7 +457,7 @@ describe('task drag and resize persistence', () => {
     expect(planning.error).toBeTruthy()
   })
 
-  it('preserves accepted predecessors and restores rejected and unsubmitted successors', async () => {
+  it('rolls back the entire preview when the atomic cascade is rejected', async () => {
     planning.taskPlanning = { processes: [{ id: 1, tasks: [
       { id: 7, ...original },
       { id: 8, start_date: '2026-11-23', end_date: '2026-11-29' },
@@ -466,12 +466,12 @@ describe('task drag and resize persistence', () => {
       { id: 1, task_id: 8, depends_on_task_id: 7, type: 'fs' },
       { id: 2, task_id: 9, depends_on_task_id: 8, type: 'fs' },
     ] }] }
-    api.taskIdPut.mockResolvedValueOnce(payload({ start_date: '2026-11-23', end_date: '2026-12-06' }))
-      .mockRejectedValueOnce(new Error('409: successor rejected'))
+    api.taskIdPut.mockRejectedValueOnce(new Error('409: successor rejected'))
     await expect(planning.moveTask(7, '2026-11-23', '2026-12-06')).resolves.toBe(false)
-    expect(api.taskIdPut).toHaveBeenCalledTimes(2)
+    expect(api.taskIdPut).toHaveBeenCalledTimes(1)
+    expect(api.taskIdPut.mock.calls[0][1]).toMatchObject({ cascade: true })
     expect(planning.taskPlanning!.processes![0].tasks).toMatchObject([
-      { id: 7, start_date: '2026-11-23', end_date: '2026-12-06' },
+      { id: 7, ...original },
       { id: 8, start_date: '2026-11-23', end_date: '2026-11-29' },
       { id: 9, start_date: '2026-11-30', end_date: '2026-12-06' },
     ])

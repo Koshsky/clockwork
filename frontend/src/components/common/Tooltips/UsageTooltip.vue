@@ -39,7 +39,8 @@ function absenceLabel(a: DtoResourceAbsenceResponse): string {
       <div class="ut-fraction">{{ fraction }} <span class="ut-pct">{{ percent }}</span></div>
       <div class="ut-label" :style="{ color }">{{ label }}</div>
     </div>
-    <div v-if="absentees.length" class="ut-absences">
+    <div v-if="absencesUnavailable" class="ut-absences">{{ t('ui.usage.absencesUnavailable') }}</div>
+    <div v-else-if="absentees.length" class="ut-absences">
       <div class="ut-absences-title">{{ t('ui.usage.absencesTitle') }}</div>
       <div v-for="(a, i) in absentees" :key="i" class="ut-absence">{{ absenceLabel(a) }}</div>
     </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { usePageReadRefresh } from '@/composables/usePageReadRefresh'
+import { createCommandIntent, withCommandIntent } from '@/store/data/commandIntent'
 usePageReadRefresh(async () => { if (planning.taskPlanning == null) await planning.loadTaskPlanning(); else await planning.refreshTaskPlanning(true, true) })
 import { ref, onMounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
@@ -38,6 +39,8 @@ import { CELL_WIDTH } from '../components/planner/layout'
 import { randomPaletteColor } from '../components/common/ColorField/palette'
 import type { PdfGanttGroup } from '../components/planner/PdfExport/pdfRenderer'
 import { useOwnedResources } from '@/composables/useOwnedResources'
+import { useResourceAbsences } from '@/composables/useResourceAbsences'
+import { apiReadScope } from '@/store/data/apiReads'
 import { resourceHeaderRows, resourceHeaderOwners } from '@/utils/resourceAccess'
 import type { DtoDetailedProcess, DtoDetailedTask, DtoTaskDependency, DtoResource, DtoMilestone } from '@/api'
 
@@ -62,20 +65,8 @@ const viewRange = ref<{ from: string; to: string; cellWidthPx: number; scale: nu
 /** Absences of resource members (for the UsageCell tooltip) */
 const { absenceByResource } = storeToRefs(app)
 
-let absenceTimer: ReturnType<typeof setTimeout> | null = null
-
-/** Load absences for all resources over the visible window (debounced on scroll/zoom) */
-function loadAbsenceForRange(from: string, to: string) {
-  if (!from || !to) return
-  for (const r of resources.value) {
-    if (r.id != null) void app.loadResourceAbsence(r.id, from, to)
-  }
-}
-
 function onVisibleRange(v: { from: string; to: string; cellWidthPx: number; scale: number }) {
   viewRange.value = v
-  if (absenceTimer) clearTimeout(absenceTimer)
-  absenceTimer = setTimeout(() => loadAbsenceForRange(v.from, v.to), 300)
 }
 
 // Right-click menu on the table header: switching the "Day" / "Decade" scale
@@ -115,6 +106,13 @@ const resourceOwners = computed(() => resourceHeaderOwners(app.users, availableR
 const headerResources = computed(() => allResourceOwners.value && !resourceOwner.value
   ? availableResources.value
   : resourceHeaderRows(availableResources.value, allResourceOwners.value ? Number(resourceOwner.value) : userId.value))
+
+useResourceAbsences(() => ({
+  ids: headerResources.value.flatMap(resource => resource.id == null || resource.id < 0 ? [] : [resource.id]),
+  from: viewRange.value.from,
+  to: viewRange.value.to,
+  scope: apiReadScope(),
+}), () => { app.absenceByResource = {} }, app.loadResourceAbsence)
 
 const resourceBadgeIds = computed(() => allResourceOwners.value && resourceOwner.value
   ? new Set(headerResources.value.flatMap(resource => resource.id == null ? [] : [resource.id]))
@@ -210,6 +208,8 @@ const { open: openEdit, close: closeEdit, submit: submitEdit, bind: editBind } =
 
 // One task context is shared by all card sections.
 const taskEditorId = ref<number | null>(null)
+let taskEditorIntent: string | undefined
+let commentIntent: string | undefined
 const taskSection = ref<TaskEditorSection>('details')
 const commentDraftDirty = ref(false)
 const resourceDraftDirty = ref(false)
@@ -263,6 +263,10 @@ function selectTaskSection(section: TaskEditorSection) {
 function openTaskEdit(id: number, section: TaskEditorSection = 'details') {
   if (!canViewTasks.value || !findTask(id)) return
   if (taskEditorId.value != null && taskEditorId.value !== id) return
+  if (taskEditorId.value == null) {
+    taskEditorIntent = createCommandIntent()
+    commentIntent = createCommandIntent()
+  }
   taskEditorId.value = id
   taskEditorError.value = null
   resourcesError.value = null
@@ -273,6 +277,8 @@ function openTaskEdit(id: number, section: TaskEditorSection = 'details') {
 
 function closeTaskEdit() {
   taskEditorId.value = null
+  taskEditorIntent = undefined
+  commentIntent = undefined
   taskEditorError.value = null
   commentDraftDirty.value = false
   resourceDraftDirty.value = false
@@ -287,7 +293,9 @@ async function onSaveTaskEditor(patch: TaskEditorPatch, acknowledge?: (saved: bo
   taskEditorError.value = null
   planning.error = null
   try {
-    const saved = await planning.updateTaskMeta(taskEditorId.value, patch)
+    const id = taskEditorId.value
+    const saved = await withCommandIntent(taskEditorIntent, () => planning.updateTaskMeta(id, patch))
+    if (saved) taskEditorIntent = createCommandIntent()
     acknowledge?.(saved)
   } catch {
     acknowledge?.(false)
@@ -546,7 +554,9 @@ async function onSendComment(payload: SendCommentPayload, acknowledge?: (saved: 
   }
   commentSending.value = true
   try {
-    const saved = await planning.createTaskComment(taskEditorId.value, payload.content, payload.parent_id)
+    const id = taskEditorId.value
+    const saved = await withCommandIntent(commentIntent, () => planning.createTaskComment(id, payload.content, payload.parent_id))
+    if (saved) commentIntent = createCommandIntent()
     acknowledge?.(saved)
   } catch {
     acknowledge?.(false)

@@ -33,14 +33,15 @@ import { isLoggedOut, clearLoggedOut, setLoggedOut } from '@/loggedOut'
 import { desktopSession, desktopSessionState, desktopAction, type SessionState } from '@/session/desktop'
 import { createTemporaryId } from '@/offline/temporaryId'
 import { hydrateFromCache, apiPath } from '@/offline/hydrate'
-import { cacheGet, userCachePrefix, cacheGetAllByPath } from '@/offline/cache'
+import { cacheGetAllByPath } from '@/offline/cache'
 import { createReadGuard } from '@/data/readGuard'
 import { createPeriodBaselines, periodRowBaseline, type RevisionBaseline } from '@/data/periodBaselines'
 import { taskDataKey } from '@/data/taskData'
 import { createLegacyTaskData } from './data/legacyTasks'
 import { createWebTaskData } from './data/webTasks'
-import { readApi, isReadCancelled, isReadForbidden, invalidateApiReads, readPending } from './data/apiReads'
+import { readApi, apiReadScope, isReadCancelled, isReadForbidden, invalidateApiReads, readPending } from './data/apiReads'
 import { readConfiguration } from './data/readConfiguration'
+import { collectPages } from './data/collectionPages'
 import { platformCapabilities } from '@/platform/context'
 import { localDataAvailability } from '@/platform/state'
 import { runMutation, runOnlineCommand } from './data/mutations'
@@ -52,7 +53,6 @@ import {
   resolveTaskMove,
   resolveAddDependency,
   resolveEdges,
-  persistenceOrder,
   type DependencyEdge,
   type DependencyType,
   type TaskDates,
@@ -646,6 +646,7 @@ export const useAppStore = defineStore('app', () => {
   const resourcesLoadingMore = ref(false)
   /** Server-side total (from the list envelope) — drives the "load more" button */
   const resourcesTotal = ref(0)
+  const resourcesOffset = ref<number | null>(null)
   const resourcesError = ref<string | null>(null)
   let resourceReads = new AbortController()
   let resourcePages = new AbortController()
@@ -669,12 +670,13 @@ export const useAppStore = defineStore('app', () => {
     invalidateResourceReads()
     resources.value = []
     resourcesTotal.value = 0
+    resourcesOffset.value = null
   }
 
   onScopeDispose(() => { resourceReads.abort(); resourcePages.abort() })
 
   /** Whether another resources page can be requested */
-  const resourcesHasMore = computed(() => resourcesTotal.value > resources.value.length)
+  const resourcesHasMore = computed(() => resourcesTotal.value > (resourcesOffset.value ?? resources.value.length))
 
   /** Merges a resources page into the current list (dedup by id, fresh wins) — pure */
   function mergeResourceLists(
@@ -716,6 +718,7 @@ export const useAppStore = defineStore('app', () => {
         apply: (body) => {
           const d = (body as { data?: { items?: DtoResourceResponse[]; total?: number } } | undefined)?.data
           resources.value = d?.items ?? []
+          resourcesOffset.value = resources.value.length
           resourcesTotal.value = d?.total ?? 0
         },
       },
@@ -746,26 +749,18 @@ export const useAppStore = defineStore('app', () => {
     }
     try {
       const api = applicationServices.resources
-      const resp = await readApi('resources', [tablePageSize.value, 0], request => api.list(tablePageSize.value, undefined, 0, request), preferCache, own.signal)
-      const data = resp.data?.data
-      if (!Array.isArray(data?.items)) return
-      const items = data.items
-      // The background PULL must not truncate pages already loaded via
-      // "load more": merge the fresh first page into the existing list (dedup
-      // by id, fresh page wins, extra pages kept) — the same policy the
-      // offline path uses (mergeResources). The array identity is preserved
-      // when the merged roster equals the current one, so dependent views do
-      // not re-render on every quiet refresh cycle.
-      const complete = nativeQueue?.mainSync ? await cacheGet<DtoResourceResponse[]>(userCachePrefix() + '/local/resource-header?owner_id=all') : null
-      if (own.signal.aborted) return
-      const completeById = complete ? new Map(complete.map(row => [row.id, row])) : null
-      const visible = completeById ? resources.value.flatMap(row => completeById.has(row.id) ? [completeById.get(row.id)!] : []) : resources.value
-      // An authoritative empty collection must remove rows retained from older pages.
-      const merged = data.total === 0 && items.length === 0 ? [] : mergeResourceLists(visible, items)
-      // Older pages must not restore rows after a newer collection snapshot.
+      const limit = tablePageSize.value
+      const requested = resourcesOffset.value ?? resources.value.filter(row => (row.id ?? 0) >= 0).length
+      const result = await collectPages<DtoResourceResponse>(async offset => {
+        const resp = await readApi(offset === 0 ? 'resources' : `resources.refresh:${offset}`, [limit, offset], request => api.list(limit, undefined, offset, request), preferCache, own.signal)
+        return resp.data?.data
+      }, requested)
+      if (own.signal.aborted || !result) return
+      // A newer authoritative prefix replaces obsolete rows and offsets.
       invalidateResourcePages()
-      if (!sameResources(merged, resources.value)) resources.value = merged
-      resourcesTotal.value = data.total ?? Math.max(resourcesTotal.value, merged.length)
+      if (!sameResources(result.rows, resources.value)) resources.value = result.rows
+      resourcesOffset.value = result.offset
+      resourcesTotal.value = result.total ?? Math.max(resourcesTotal.value, result.offset)
     } catch (e: unknown) {
       if (own.signal.aborted || isReadCancelled(e)) return
       if (isReadForbidden(e)) clearResources()
@@ -810,14 +805,17 @@ export const useAppStore = defineStore('app', () => {
         return merged
       }
       const api = applicationServices.resources
-      const resp = await readApi('resources.more', [tablePageSize.value, resources.value.length], request => api.list(tablePageSize.value, undefined, resources.value.length, request), false, own.signal)
+      const limit = tablePageSize.value
+      const offset = resourcesOffset.value ?? resources.value.length
+      const resp = await readApi('resources.more', [limit, offset], request => api.list(limit, undefined, offset, request), false, own.signal)
       if (own.signal.aborted) return false
       const data = resp.data?.data
       if (!Array.isArray(data?.items)) return false
       if (data.total === 0 && data.items.length === 0) clearResources()
       else {
         mergeResources(data.items)
-        resourcesTotal.value = data.total ?? Math.max(resourcesTotal.value, resources.value.length)
+        resourcesOffset.value = offset + data.items.length
+        resourcesTotal.value = data.total ?? Math.max(resourcesTotal.value, resourcesOffset.value)
       }
       return true
     } catch (e: unknown) {
@@ -946,22 +944,23 @@ export const useAppStore = defineStore('app', () => {
   }
 
   /** Adds a user to a resource (POST members); any user can be a member */
-  async function addResourceMember(resourceId: number, userId: number): Promise<boolean> {
+  async function addResourceMember(resourceId: number, userId: number, fromResourceId?: number): Promise<boolean> {
     resourcesError.value = null
-    const tempId = nextTempId()
     return runMutation({
       entity: 'member',
-      key: ['member.add', resourceId, userId],
+      key: ['member.add', resourceId, userId, fromResourceId],
       targetId: resourceId,
-      tempId,
       call: (request) => applicationServices.resources.addMember(resourceId, {
         user_id: userId,
+        from_resource_id: fromResourceId,
       }, request),
       apply: async () => {
+        if (fromResourceId != null) await refreshResourceMembers(fromResourceId)
         await refreshResourceMembers(resourceId)
         await refreshResources()
       },
       optimistic: () => {
+        if (fromResourceId != null) resourceMembers.value[fromResourceId] = (resourceMembers.value[fromResourceId] ?? []).filter(member => member.id !== userId)
         const list = resourceMembers.value[resourceId] ?? []
         const w = useTimesheetStore().employees.find((e) => e.id === userId)
         if (!list.some((m) => m.id === userId)) {
@@ -1049,15 +1048,8 @@ export const useAppStore = defineStore('app', () => {
     toResourceId: number | null,
   ): Promise<boolean> {
     if (fromResourceId === toResourceId) return true
-    if (fromResourceId != null) {
-      const ok = await removeResourceMember(fromResourceId, userId)
-      if (!ok) return false
-    }
-    if (toResourceId != null) {
-      const ok = await addResourceMember(toResourceId, userId)
-      if (!ok) return false
-    }
-    return true
+    if (toResourceId != null) return addResourceMember(toResourceId, userId, fromResourceId ?? undefined)
+    return fromResourceId == null || removeResourceMember(fromResourceId, userId)
   }
 
   // === Resource availability calendar (/timesheet/calendar) ===
@@ -1118,17 +1110,22 @@ export const useAppStore = defineStore('app', () => {
   const absenceByResource = ref<Record<number, DtoResourceAbsenceResponse[]>>({})
 
   /** Loads absences (unavailable states) of a resource's members for a window */
-  async function loadResourceAbsence(resourceId: number, from: string, to: string) {
+  async function loadResourceAbsence(resourceId: number, from: string, to: string, signal?: AbortSignal): Promise<'ok' | 'forbidden' | 'unavailable' | 'cancelled'> {
     const timesheet = useTimesheetStore()
-    if (timesheet.busy) return
     const revision = timesheet.periodRevision
+    const scope = apiReadScope()
+    const current = () => !signal?.aborted && scope === apiReadScope() && !timesheet.busy && revision === timesheet.periodRevision
+    if (!current()) return 'cancelled'
     try {
       const api = applicationServices.resources
-      const resp = await readApi('resource.absences:' + resourceId, [resourceId, from, to], request => api.absences(resourceId, from, to, request), true)
-      if (timesheet.busy || revision !== timesheet.periodRevision) return
+      const resp = await readApi('resource.absences:' + resourceId, [resourceId, from, to], request => api.absences(resourceId, from, to, request), true, signal)
+      if (!current()) return 'cancelled'
       absenceByResource.value = { ...absenceByResource.value, [resourceId]: resp.data?.data ?? [] }
-    } catch {
-      // Skip: the tooltip will simply not show absent members on this resource.
+      return 'ok'
+    } catch (error) {
+      if (!current() || isReadCancelled(error)) return 'cancelled'
+      delete absenceByResource.value[resourceId]
+      return isReadForbidden(error) ? 'forbidden' : 'unavailable'
     }
   }
 
@@ -1141,6 +1138,7 @@ export const useAppStore = defineStore('app', () => {
    *  Used as the candidate pool for task "assignees". */
   const myStaff = ref<DtoUserResponse[]>([])
   const myStaffLoading = ref(false)
+  let myStaffRead = 0
 
   async function loadUsers(): Promise<void> {
     if (apiReadsEnabled) return refreshUsers(true)
@@ -1179,29 +1177,31 @@ export const useAppStore = defineStore('app', () => {
   async function loadMyStaff(): Promise<void> {
     if (apiReadsEnabled) return refreshMyStaff(true)
     if (myStaff.value.length) return
-    await hydrateFromCache([
-      {
-        path: apiPath('/user'),
-        filled: () => myStaff.value.length > 0,
-        keyPredicate: (key) => /\blimit=500\b/.test(key),
-        apply: (body) => {
-          const d = (body as { data?: { items?: DtoUserResponse[] } } | undefined)?.data
-          myStaff.value = d?.items ?? []
-        },
-      },
-    ])
+    const pages = await cacheGetAllByPath<{ data?: { items?: DtoUserResponse[] } }>(apiPath('/user'), key => {
+      const params = new URL(key.replace(/^u\d+:/, ''), 'https://cache.invalid').searchParams
+      return params.get('limit') === '500' && [...params.keys()].every(name => name === 'limit' || name === 'offset')
+    })
+    const rows = new Map<number, DtoUserResponse>()
+    for (const page of pages) for (const row of page.data?.data?.items ?? []) if (row.id != null) rows.set(row.id, row)
+    myStaff.value = [...rows.values()]
   }
 
   async function refreshMyStaff(preferCache = false): Promise<void> {
+    const own = ++myStaffRead
+    const scope = apiReadScope()
     myStaffLoading.value = true
     try {
       const api = applicationServices.users
-      const resp = await readApi('users.staff', [500, 0], request => api.employees(500, undefined, undefined, undefined, undefined, 0, request), preferCache)
-      myStaff.value = resp.data?.data?.items ?? []
-    } catch {
-      // Not critical: the candidate pool stays as is.
+      const result = await collectPages<DtoUserResponse>(async offset => {
+        const resp = await readApi(offset === 0 ? 'users.staff' : `users.staff:${offset}`, [500, offset], request => api.employees(500, undefined, undefined, undefined, undefined, offset, request), preferCache)
+        return resp.data?.data
+      }, Number.MAX_SAFE_INTEGER)
+      if (result && own === myStaffRead && scope === apiReadScope()) myStaff.value = result.rows
+    } catch (error) {
+      if (own === myStaffRead && scope === apiReadScope() && isReadForbidden(error)) myStaff.value = []
+      // Keep the candidate pool on a transient connection failure.
     } finally {
-      myStaffLoading.value = readPending('users.staff')
+      if (own === myStaffRead) myStaffLoading.value = false
     }
   }
 
@@ -1209,6 +1209,7 @@ export const useAppStore = defineStore('app', () => {
   const adminUsers = ref<DtoAdminUserResponse[]>([])
   const adminUsersLoading = ref(false)
   const adminUsersError = ref<string | null>(null)
+  let adminUserRead = 0
 
   /** Full user list for the admin page (without password hashes) */
   async function loadAdminUsers(): Promise<void> {
@@ -1222,18 +1223,25 @@ export const useAppStore = defineStore('app', () => {
    * from the first page (offset 0).
    */
   async function refreshAdminUsers(search: string): Promise<void> {
+    const own = ++adminUserRead
+    const scope = apiReadScope()
     adminUsersLoading.value = true
     adminUsersError.value = null
     try {
       const api = applicationServices.users
-      const resp = await readApi('users.accounts', search, request => api.accounts(500, undefined, undefined, false, search || undefined, 0, request))
-      adminUsers.value = resp.data?.data?.items ?? []
+      const result = await collectPages<DtoAdminUserResponse>(async offset => {
+        const resp = await readApi(offset === 0 ? 'users.accounts' : `users.accounts:${offset}`, [search, offset], request => api.accounts(500, undefined, undefined, false, search || undefined, offset, request))
+        return resp.data?.data
+      }, Number.MAX_SAFE_INTEGER)
+      if (own !== adminUserRead || scope !== apiReadScope()) return
+      if (!result) throw new Error(t('adminUsers.users.incomplete'))
+      adminUsers.value = result.rows
     } catch (e: unknown) {
+      if (own !== adminUserRead || scope !== apiReadScope() || isReadCancelled(e)) return
       if (isReadForbidden(e)) { adminUsers.value = [] }
-      if (isReadCancelled(e)) return
       adminUsersError.value = apiErrorMessage(e as { message?: string; code?: unknown })
     } finally {
-      adminUsersLoading.value = readPending('users.accounts')
+      if (own === adminUserRead) adminUsersLoading.value = false
     }
   }
 
@@ -1352,12 +1360,17 @@ export const useAppStore = defineStore('app', () => {
     projectsError.value = null
     calendar.value = []
     calendarError.value = null
+    myStaffRead++
     myStaff.value = []
+    myStaffLoading.value = false
+    adminUserRead++
     adminUsers.value = []
+    adminUsersLoading.value = false
     adminUsersError.value = null
     autoCreateConfig.value = null
     autoCreateError.value = null
     resourcesTotal.value = 0
+    resourcesOffset.value = null
     resourcesError.value = null
     resourcesLoading.value = false
     resourcesLoadingMore.value = false
@@ -1439,6 +1452,10 @@ export const useTimesheetStore = defineStore('timesheet', () => {
 
   const employees = ref<DtoUserResponse[]>([])
   const employeesTotal = ref(0)
+  const employeesOffset = ref<number | null>(null)
+  let employeePages = new AbortController()
+  let employeeReads = new AbortController()
+  let employeeManager: number | undefined
   /** Separate flag for "load more": the roster must not flash its loading state */
   const employeesLoadingMore = ref(false)
   /** User who loaded the current roster (null — none yet); the roster is
@@ -1677,46 +1694,75 @@ export const useTimesheetStore = defineStore('timesheet', () => {
         apply: (body) => {
           const d = (body as { data?: { items?: DtoUserResponse[]; total?: number } } | undefined)?.data
           employees.value = d?.items ?? []
+          employeesOffset.value = employees.value.length
           employeesTotal.value = d?.total ?? 0
         },
       },
     ])
   }
 
+  function clearEmployeePages(): void {
+    employeePages.abort()
+    employeePages = new AbortController()
+    employeesLoadingMore.value = false
+  }
+
+  function clearEmployees(): void {
+    employeeReads.abort()
+    employeeReads = new AbortController()
+    clearEmployeePages()
+    employees.value = []
+    employeesTotal.value = 0
+    employeesOffset.value = null
+    periodsByEmployee.value = {}
+    periodBaselines.clear()
+    periodRead++
+    loading.value = false
+  }
+
+  onScopeDispose(() => { employeePages.abort(); employeeReads.abort() })
+
   async function refreshEmployees(managerId?: number, silent = false, preferCache = false): Promise<void> {
+    if (employeeManager !== managerId) {
+      clearEmployees()
+      employeeManager = managerId
+    }
+    const own = employeeReads
     if (!silent) {
       loading.value = true
       error.value = null
     }
     try {
       const api = applicationServices.users
-      const resp = await readApi('employees', [tablePageSize.value, managerId, 0], request => api.employees(tablePageSize.value, undefined, managerId ?? undefined, undefined, undefined, 0, request), preferCache)
-      const data = resp.data?.data
-      // Sorting is added by the computed employeesWithTitles.
-      //
-      // The background PULL must not silently drop pages the user already
-      // opened via "Показать ещё" (page size from the UI setting): instead of wholesale
-      // replacing the array with page 0, merge the fresh first page into the
-      // existing list — dedup by id, fresh page wins, already-loaded extra
-      // pages are kept (the same identity-preserving merge the offline path
-      // uses). The array reference stays stable when the merged roster equals
-      // the current one: it feeds timesheetRows → the whole grid, and
-      // replacing an equal-but-new array re-renders every row and flickers the
-      // "Табель" page on each background refresh.
-      const merged = mergeEmployeeLists(employees.value, data?.items ?? [])
-      if (!sameEmployees(merged, employees.value)) employees.value = merged
-      employeesTotal.value = data?.total ?? 0
+      const limit = tablePageSize.value
+      const requested = employeesOffset.value ?? employees.value.length
+      const result = await collectPages<DtoUserResponse>(async offset => {
+        const resp = await readApi(offset === 0 ? 'employees' : `employees.refresh:${offset}`, [limit, managerId, offset], request => api.employees(limit, undefined, managerId, undefined, undefined, offset, request), preferCache, own.signal)
+        return resp.data?.data
+      }, requested)
+      if (own.signal.aborted || !result) return
+      clearEmployeePages()
+      const currentIds = new Set(result.rows.map(row => row.id))
+      for (const old of employees.value) {
+        if (old.id != null && !currentIds.has(old.id)) delete periodsByEmployee.value[old.id]
+      }
+      if (!sameEmployees(result.rows, employees.value)) {
+        periodRead++
+        employees.value = result.rows
+      }
+      employeesOffset.value = result.offset
+      employeesTotal.value = result.total ?? Math.max(employeesTotal.value, result.offset)
     } catch (e: unknown) {
-      if (isReadForbidden(e)) { employees.value = []; employeesTotal.value = 0 }
-      if (isReadCancelled(e)) return
+      if (own.signal.aborted || isReadCancelled(e)) return
+      if (isReadForbidden(e)) clearEmployees()
       if (!silent) setError(e)
     } finally {
-      if (!silent) loading.value = readPending('employees')
+      if (!silent && own === employeeReads) loading.value = readPending('employees')
     }
   }
 
   /** Whether another employees page can be requested */
-  const employeesHasMore = computed(() => employeesTotal.value > employees.value.length)
+  const employeesHasMore = computed(() => employeesTotal.value > (employeesOffset.value ?? employees.value.length))
 
   /**
    * Appends the next employees page ("load more"). The list is scoped
@@ -1728,6 +1774,7 @@ export const useTimesheetStore = defineStore('timesheet', () => {
    */
   async function loadMoreEmployees(): Promise<boolean> {
     if (employeesLoadingMore.value || !employeesHasMore.value) return true
+    const own = employeePages
     employeesLoadingMore.value = true
     error.value = null
     try {
@@ -1736,6 +1783,7 @@ export const useTimesheetStore = defineStore('timesheet', () => {
           apiPath('/user'),
           (key) => /\blimit=50\b/.test(key),
         )
+        if (own.signal.aborted) return false
         let merged = false
         for (const page of pages) {
           const d = page.data?.data
@@ -1748,17 +1796,27 @@ export const useTimesheetStore = defineStore('timesheet', () => {
         return merged
       }
       const api = applicationServices.users
-      const resp = await readApi('employees.more', [tablePageSize.value, employees.value.length], request => api.employees(tablePageSize.value, undefined, undefined, undefined, undefined, employees.value.length, request))
+      const limit = tablePageSize.value
+      const offset = employeesOffset.value ?? employees.value.length
+      const manager = employeeManager
+      const resp = await readApi('employees.more', [limit, manager, offset], request => api.employees(limit, undefined, manager, undefined, undefined, offset, request), false, own.signal)
+      if (own.signal.aborted) return false
       const data = resp.data?.data
-      mergeEmployees(data?.items ?? [])
-      employeesTotal.value = data?.total ?? employeesTotal.value
+      if (!Array.isArray(data?.items)) return false
+      if (data.total === 0 && data.items.length === 0) clearEmployees()
+      else {
+        mergeEmployees(data.items)
+        employeesOffset.value = offset + data.items.length
+        employeesTotal.value = data.total ?? employeesTotal.value
+      }
       return true
     } catch (e: unknown) {
-      if (isReadCancelled(e)) return false
+      if (own.signal.aborted || isReadCancelled(e)) return false
+      if (isReadForbidden(e)) clearEmployees()
       setError(e)
       return false
     } finally {
-      employeesLoadingMore.value = readPending('employees.more')
+      if (own === employeePages) employeesLoadingMore.value = readPending('employees.more')
     }
   }
 
@@ -2000,11 +2058,9 @@ export const useTimesheetStore = defineStore('timesheet', () => {
     periodRevision.value++
     error.value = null
     states.value = []
-    employees.value = []
-    employeesTotal.value = 0
+    clearEmployees()
+    employeeManager = undefined
     employeesLoadedFor.value = null
-    periodsByEmployee.value = {}
-    periodBaselines.clear()
     stateBaseline.value = undefined
     windowStart.value = ''
     windowEnd.value = ''
@@ -2214,7 +2270,7 @@ export const usePlanningStore = defineStore('planning', () => {
    * dropped dates AT ONCE, because the drag preview is cleared on pointer-up
    * while the PUT and the following re-read still lie ahead — without the patch
    * the bar snaps back to the old span and only then jumps to the new one. The
-   * task cascade already works this way (persistDatePatches); the process,
+   * task cascade also uses this technique; the process,
    * project and milestone paths join it here. A move the server rejects is
    * rolled back by the silent reload in onError (the server dates win).
    *
@@ -2311,185 +2367,72 @@ export const usePlanningStore = defineStore('planning', () => {
     }))
   }
 
-  /** Persists a Map of date patches in predecessor-first order (the backend
-   *  guard validates a successor against its predecessors' committed dates).
-   *  Optimistic patches are applied immediately; each PUT applies its own echoed
-   *  row locally, and the coalesced post-mutation refresh re-reads the whole
-   *  aggregate ONCE per burst (offline — each PUT goes to the outbox). */
-  async function persistDatePatches(changes: Map<number, TaskDatePatch>): Promise<boolean> {
-    if (changes.size === 0) return true
+  /** Apply a local preview; the backend persists the complete cascade atomically. */
+  function previewDates(changes: Map<number, TaskDatePatch>) {
     const previous = new Map<number, { start_date?: string; end_date?: string }>()
-    for (const [tid, patch] of changes) {
-      const t = findTaskRow(tid)
-      if (t) {
-        previous.set(tid, { start_date: t.start_date, end_date: t.end_date })
-        Object.assign(t, patch)
-      }
-    }
-    const edges = dependencyEdgesOf([...changes.keys()][0])
-    const order = persistenceOrder([...changes.keys()], edges)
-    if (apiReadsEnabled && order.length > 1) {
-      const context = taskContext
-      const steps = order.map(id => ({ id, patch: { ...changes.get(id)! } }))
-      let completed = 0
-      const result = await runWebCommand({
-        key: ['task.dates.cascade', steps], entity: 'task', targets: order.map(id => ['task', id]), replayBatch: true,
-        call: async request => {
-          completed = 0
-          for (const { id, patch } of steps) {
-            const dto = commandData<{ start_date?: string; end_date?: string }>(await applicationServices.tasks.update(id, patch, {
-              ...request, headers: { 'Idempotency-Key': String(request.headers?.['Idempotency-Key']) + ':' + id },
-            }))
-            const row = findTaskRow(id)
-            if (context === taskContext && row?.start_date === patch.start_date && row?.end_date === patch.end_date) patchRow(row, { start_date: dto?.start_date, end_date: dto?.end_date })
-            completed++
-          }
-          return { data: { data: null } }
-        },
-        apply: async () => { await refreshTaskPlanning(true) },
-        onConfirmed: () => { error.value = null },
-        onError: message => {
-          error.value = message
-          for (const { id, patch } of steps.slice(completed)) {
-            const row = findTaskRow(id), rollback = taskDateRollback(row, patch, previous.get(id) ?? {})
-            if (rollback) patchRow(row, rollback)
-          }
-          void refreshTaskPlanning(true)
-        },
-      })
-      return result.status === 'confirmed'
-    }
-    let ok = true
-    for (const tid of order) {
-      const patch = changes.get(tid)!
-      const okOne = await runMutation({
-        entity: 'task',
-        key: ['task.dates', tid, patch],
-        targetId: tid,
-        call: (request) =>
-          applicationServices.tasks.update(tid, {
-            start_date: patch.start_date,
-            end_date: patch.end_date,
-          }, request),
-        // The echoed row (already clamped by the server) lands locally; the
-        // aggregate is re-read once by the coalesced refresh — a per-task GET
-        // here would multiply into one request per cascaded task.
-        apply: (dto) => {
-          const d = dto as { start_date?: string; end_date?: string } | null
-          patchRow(findTaskRow(tid), { start_date: d?.start_date, end_date: d?.end_date })
-        },
-        optimistic: () => {
-          const t = findTaskRow(tid)
-          if (t) Object.assign(t, patch)
-        },
-        onConfirmed: () => { error.value = null },
-        onError: (m) => {
-          error.value = m
-        },
-      })
-      if (!okOne) {
-        // Keep the accepted prefix; rejected and unsubmitted dates were never confirmed.
-        for (const pendingId of order.slice(order.indexOf(tid))) {
-          const row = findTaskRow(pendingId)
-          const proposed = changes.get(pendingId)!
-          const rollback = taskDateRollback(row, proposed, previous.get(pendingId) ?? {})
-          if (rollback) patchRow(row, rollback)
+    const apply = () => {
+      for (const [id, patch] of changes) {
+        const row = findTaskRow(id)
+        if (row) {
+          if (!previous.has(id)) previous.set(id, { start_date: row.start_date, end_date: row.end_date })
+          patchRow(row, patch)
         }
-        void refreshTaskPlanning(true)
-        ok = false
-        break
       }
     }
-    return ok
+    const rollback = () => {
+      for (const [id, patch] of changes) {
+        const row = findTaskRow(id), original = previous.get(id)
+        if (!original) continue
+        const restore = taskDateRollback(row, patch, original)
+        if (restore) patchRow(row, restore)
+      }
+    }
+    return { apply, rollback }
   }
 
-  /** Bar date shift WITH the dependency constraints: resolves the cascade
-   *  (successors pushed right, the dragged task clamped to its bound) and
-   *  persists every adjusted task in dependency order. Falls back to a plain
-   *  date update when the task has no process context. */
   async function moveTask(id: number, start_date: string, end_date: string): Promise<boolean> {
     if (!findProcessOfTask(id)) return updateTaskDates(id, start_date, end_date)
     const changes = resolveTaskMove(dateRowsOf(id), dependencyEdgesOf(id), id, start_date, end_date)
-    return persistDatePatches(changes)
+    if (changes.size === 0) return true
+    const preview = previewDates(changes)
+    preview.apply()
+    return mutateTask(id, { start_date, end_date, cascade: true },
+      dto => patchRow(findTaskRow(id), { start_date: dto?.start_date, end_date: dto?.end_date }),
+      preview.apply,
+      message => { error.value = message; preview.rollback(); void refreshTaskPlanning(true) },
+    )
   }
 
-  /** Creates a dependency link. When the new link contradicts the schedule,
-   *  the successor's dates are adjusted (and persisted) BEFORE the link is
-   *  stored — the backend rejects an inconsistent link. */
-  async function addTaskDependency(
-    taskId: number,
-    dependsOnTaskId: number,
-    type: DependencyType,
-  ): Promise<boolean> {
-    if (findProcessOfTask(taskId)) {
-      const adjust = resolveAddDependency(
-        dateRowsOf(taskId),
-        dependencyEdgesOf(taskId),
-        taskId,
-        dependsOnTaskId,
-        type,
-      )
-      if (!(await persistDatePatches(adjust))) return false
-    }
+  async function addTaskDependency(taskId: number, dependsOnTaskId: number, type: DependencyType): Promise<boolean> {
+    const preview = previewDates(resolveAddDependency(dateRowsOf(taskId), dependencyEdgesOf(taskId), taskId, dependsOnTaskId, type))
     return runMutation({
-      entity: 'task',
-      key: ['dependency.create', taskId, dependsOnTaskId, type],
-      targetId: taskId,
-      call: (request) =>
-        applicationServices.tasks.createDependency(taskId, {
-          depends_on_task_id: dependsOnTaskId,
-          type,
-        }, request),
-      apply: async () => {
-        await refreshTaskPlanning(true)
-      },
+      entity: 'task', key: ['dependency.create', taskId, dependsOnTaskId, type], targetId: taskId,
+      call: request => applicationServices.tasks.createDependency(taskId, { depends_on_task_id: dependsOnTaskId, type, cascade: true }, request),
+      apply: async () => { await refreshTaskPlanning(true) },
       optimistic: () => {
+        preview.apply()
         const proc = findProcessOfTask(taskId)
-        if (proc) {
-          ;(proc.dependencies ??= []).push({
-            id: nextTempId(),
-            task_id: taskId,
-            depends_on_task_id: dependsOnTaskId,
-            type,
-          })
-        }
+        if (proc) (proc.dependencies ??= []).push({ id: nextTempId(), task_id: taskId, depends_on_task_id: dependsOnTaskId, type })
       },
       onConfirmed: () => { error.value = null },
-      onError: (m) => {
-        error.value = m
-      },
+      onError: message => { error.value = message },
     })
   }
 
-  /** Changes a link type; a type that contradicts the successor's dates first
-   *  adjusts (and persists) the successor's dates. */
-  async function changeTaskDependencyType(
-    depId: number,
-    taskId: number,
-    type: DependencyType,
-  ): Promise<boolean> {
-    if (findProcessOfTask(taskId)) {
-      const edges = dependencyEdgesOf(taskId).map((e) => (e.id === depId ? { ...e, type } : e))
-      const adjust = resolveEdges(dateRowsOf(taskId), edges)
-      if (!(await persistDatePatches(adjust))) return false
-    }
+  async function changeTaskDependencyType(depId: number, taskId: number, type: DependencyType): Promise<boolean> {
+    const edges = dependencyEdgesOf(taskId).map(edge => edge.id === depId ? { ...edge, type } : edge)
+    const preview = previewDates(resolveEdges(dateRowsOf(taskId), edges))
     return runMutation({
-      entity: 'task',
-      key: ['dependency.update', taskId, depId, type],
-      targetId: taskId,
-      call: (request) => applicationServices.tasks.updateDependency(taskId, depId, { type }, request),
-      apply: async () => {
-        await refreshTaskPlanning(true)
-      },
+      entity: 'task', key: ['dependency.update', taskId, depId, type], targetId: taskId,
+      call: request => applicationServices.tasks.updateDependency(taskId, depId, { type, cascade: true }, request),
+      apply: async () => { await refreshTaskPlanning(true) },
       optimistic: () => {
-        const proc = findProcessOfTask(taskId)
-        const e = (proc?.dependencies ?? []).find((x: DtoTaskDependency) => x.id === depId)
-        if (e) e.type = type
+        preview.apply()
+        const edge = findProcessOfTask(taskId)?.dependencies?.find(item => item.id === depId)
+        if (edge) edge.type = type
       },
       onConfirmed: () => { error.value = null },
-      onError: (m) => {
-        error.value = m
-      },
+      onError: message => { error.value = message },
     })
   }
 
