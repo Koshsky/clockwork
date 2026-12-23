@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Access permission changes are published only after the database transaction commits.
 
+- Concurrent profile edits preserve independent password, role and other field changes.
+
 ## [1.8.1] - 2026-12-08
 
 ### Removed

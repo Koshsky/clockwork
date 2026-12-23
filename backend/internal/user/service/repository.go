@@ -25,7 +25,7 @@ type UserRepository interface {
 	ListUserManagers(ctx context.Context, userIDs []int64) ([]sqlc.ListUsersByIDsRow, error)
 	FindUserByUsername(ctx context.Context, username string) (*sqlc.User, error)
 	UsernameExists(ctx context.Context, username string) (bool, error)
-	UpdateUser(ctx context.Context, user sqlc.User) (*sqlc.User, error)
+	UpdateUser(ctx context.Context, patch sqlc.UpdateUserParams) (*sqlc.User, error)
 	UpdatePassword(ctx context.Context, userID int64, userHash string) error
 	DeleteUser(ctx context.Context, id int64) error
 	// UserReferences returns the counts of records that reference the user and

@@ -110,6 +110,32 @@ func (m *UserMapper) ApplyUpdateToUser(user *sqlc.User, req dto.UpdateUserReques
 	}
 }
 
+// UpdateParams keeps the request's field presence through the SQL write, so a
+// stale validation snapshot cannot overwrite an unrelated concurrent change.
+func (m *UserMapper) UpdateParams(user *sqlc.User, req dto.UpdateUserRequest) sqlc.UpdateUserParams {
+	return sqlc.UpdateUserParams{
+		UserID:             user.ID,
+		SetLastName:        req.LastName != nil,
+		LastName:           user.LastName,
+		SetFirstName:       req.FirstName != nil,
+		FirstName:          user.FirstName,
+		SetMiddleName:      req.MiddleName != nil,
+		MiddleName:         user.MiddleName,
+		SetUsername:        req.Username != nil,
+		Username:           user.Username,
+		SetPreset:          req.Preset != nil,
+		Preset:             user.Preset,
+		SetManagerID:       req.ManagerID != nil,
+		ManagerID:          user.ManagerID,
+		SetPosition:        req.Position != nil,
+		Position:           user.Position,
+		SetHireDate:        req.HireDate != nil,
+		HireDate:           user.HireDate,
+		SetTerminationDate: req.TerminationDate != nil,
+		TerminationDate:    user.TerminationDate,
+	}
+}
+
 func (m *UserMapper) ToStateDTOs(states []sqlc.ListStatesByUserRangeRow) []dto.UserStateResponse {
 	if states == nil {
 		return []dto.UserStateResponse{}
