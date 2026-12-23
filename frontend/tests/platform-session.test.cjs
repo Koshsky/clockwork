@@ -221,7 +221,9 @@ test('real vault uses OS encryption, atomic private storage and survives reopeni
   try {
     const vault=createSessionVault(dir,osStorage);await vault.load();const cipher=await vault.encrypt('private-refresh')
     await vault.put('https://erp.example',{user:{id:7},cipher,eligible:true})
-    const text=await fs.readFile(path.join(dir,'sessions.json'),'utf8');assert.ok(!text.includes('private-refresh'));assert.equal((await fs.stat(path.join(dir,'sessions.json'))).mode&0o777,0o600)
+    const text=await fs.readFile(path.join(dir,'sessions.json'),'utf8');assert.ok(!text.includes('private-refresh'))
+    // Windows uses inherited filesystem ACLs and does not report POSIX permission bits.
+    if (process.platform !== 'win32') assert.equal((await fs.stat(path.join(dir,'sessions.json'))).mode&0o777,0o600)
     const reopened=createSessionVault(dir,osStorage);await reopened.load();assert.equal(await reopened.decrypt(reopened.get('https://erp.example').cipher),'private-refresh')
   } finally {await fs.rm(dir,{recursive:true,force:true})}
 })
