@@ -93,6 +93,10 @@ func revisionConditions(c *gin.Context) (map[string]string, bool, error) {
 		len(conditions) > maxRevisionPreconditions {
 		return nil, true, internalerrors.ErrRevisionRequestInvalid
 	}
+	if c.Request.Method == http.MethodPost && c.FullPath() == "/api/v1/resources/:id/members" &&
+		!validTransferSourceField(body) {
+		return nil, true, internalerrors.ErrRevisionRequestInvalid
+	}
 	for key, token := range conditions {
 		if !validRevisionKey(key) || token == "" || len(token) > maxOperationIDLength ||
 			strings.ContainsAny(token, "\r\n\x00") {

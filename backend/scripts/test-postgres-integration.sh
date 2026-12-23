@@ -17,10 +17,10 @@ docker run -d --name "$postgres_name" -p 127.0.0.1::5432 \
   -e POSTGRES_USER=erp -e POSTGRES_PASSWORD=integration-test-only \
   -e POSTGRES_DB=erp_operations_ci postgres:16-alpine >/dev/null
 for _ in {1..60}; do
-  if docker exec "$postgres_name" pg_isready -U erp -d erp_operations_ci >/dev/null 2>&1; then break; fi
+  if docker exec "$postgres_name" pg_isready -h 127.0.0.1 -U erp -d erp_operations_ci >/dev/null 2>&1; then break; fi
   sleep 1
 done
-docker exec "$postgres_name" pg_isready -U erp -d erp_operations_ci
+docker exec "$postgres_name" pg_isready -h 127.0.0.1 -U erp -d erp_operations_ci
 port=$(docker port "$postgres_name" 5432/tcp)
 base="postgres://erp:integration-test-only@127.0.0.1:${port##*:}"
 dsn() { printf '%s/%s?sslmode=disable' "$base" "$1"; }

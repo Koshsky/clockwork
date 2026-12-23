@@ -47,7 +47,7 @@ docker run -d --name "$postgres_name" --network "$network_name" --network-alias 
   -e POSTGRES_DB=erp_migrator_upgrade postgres:16-alpine >/dev/null
 ready=false
 for _ in {1..60}; do
-  if docker exec "$postgres_name" pg_isready -U erp -d erp_migrator_upgrade >/dev/null 2>&1; then
+  if docker exec "$postgres_name" pg_isready -h 127.0.0.1 -U erp -d erp_migrator_upgrade >/dev/null 2>&1; then
     ready=true
     break
   fi
