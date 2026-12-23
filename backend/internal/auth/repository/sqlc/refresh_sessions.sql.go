@@ -207,8 +207,12 @@ func (q *Queries) RevokeSession(ctx context.Context, id int64) error {
 }
 
 const revokeSessionFamily = `-- name: RevokeSessionFamily :exec
-WITH RECURSIVE descendants AS (
-    SELECT id FROM refresh_sessions WHERE id = $1::bigint
+WITH RECURSIVE ancestors AS (
+    SELECT id, replaced_by FROM refresh_sessions WHERE id = $1::bigint
+    UNION
+    SELECT s.id, s.replaced_by FROM refresh_sessions s JOIN ancestors a ON s.id = a.replaced_by
+), descendants AS (
+    SELECT id FROM ancestors
     UNION
     SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
 )

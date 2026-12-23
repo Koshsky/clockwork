@@ -178,4 +178,4 @@ Back up the revision ledger with the database and preserve it on future upgrades
 
 ### V16: legacy credential acknowledgements
 
-V16 removes returned passwords and password hashes from historical legacy idempotency receipts, preserving keys, status and non-secret acknowledgement data. Existing plaintext in backups or WAL requires separate operational handling.
+V16 recursively removes returned passwords and password hashes from historical account idempotency receipts, preserving keys, status and non-secret acknowledgement data. It also indexes refresh-session replacement links for family traversal. Existing plaintext in backups or WAL requires separate operational handling.

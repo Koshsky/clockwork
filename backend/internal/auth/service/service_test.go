@@ -33,6 +33,7 @@ type fakeSessionStore struct {
 	byHash          map[string]sqlc.FindSessionByHashRow
 	created         []sqlc.CreateSessionRow
 	revokedAllCalls int
+	transactionErr  error
 }
 
 func newFakeSessionStore() *fakeSessionStore {
@@ -65,7 +66,8 @@ func (f *fakeSessionStore) addSession(
 func (f *fakeSessionStore) WithUserSessions(ctx context.Context, _ int64, work func(context.Context) error) error {
 	f.txMu.Lock()
 	defer f.txMu.Unlock()
-	return work(ctx)
+	f.transactionErr = work(ctx)
+	return f.transactionErr
 }
 
 func (f *fakeSessionStore) FindSessionByHash(_ context.Context, tokenHash string) (sqlc.FindSessionByHashRow, error) {
@@ -253,6 +255,9 @@ func TestRefreshTokenReuseOlderThanGraceRevokesFamily(t *testing.T) {
 	}
 	if store.revokedAllCalls != 1 {
 		t.Fatalf("old replay: RevokeAllUserSessions calls = %d, want 1 (family revoked)", store.revokedAllCalls)
+	}
+	if store.transactionErr != nil {
+		t.Fatalf("theft revocation would roll back: %v", store.transactionErr)
 	}
 }
 

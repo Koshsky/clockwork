@@ -5,7 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.8.2] - 2026-12-14
+## [Unreleased]
+
+## [1.8.2] - 2026-12-23
+
+Planned release block: 2026-12-14.
+
+### Security
+
+- Updated Go and backend dependencies to address known vulnerabilities.
 
 ### Fixed
 
@@ -15,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Concurrent profile edits preserve independent password, role and other field changes.
 
-- Refresh-session rotation and revocation are atomic, including concurrent retries and logout.
+- Refresh-session rotation and revocation are atomic, including concurrent retries and logout across all branches of a session family.
 
 ## [1.8.1] - 2026-12-08
 

@@ -127,8 +127,8 @@ func TestGinSpanRetainsRootActorAndLogCorrelation(t *testing.T) {
 		t.Fatal("middleware/service span hierarchy changed")
 	}
 	attrs := spanAttributes(root)
-	if !attrs["user.authenticated"].AsBool() || attrs[tracingpkg.AttrUserID].Type() != attribute.INVALID ||
-		attrs[tracingpkg.AttrUserRole].Type() != attribute.INVALID {
+	if !attrs["user.authenticated"].AsBool() || attrs[tracingpkg.AttrUserID].Type() != attribute.EMPTY ||
+		attrs[tracingpkg.AttrUserRole].Type() != attribute.EMPTY {
 		t.Fatalf("authenticated actor missing from root: %v", attrs)
 	}
 	if _, ok := spanAttributes(service)[tracingpkg.AttrUserID]; ok {

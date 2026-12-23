@@ -19,7 +19,7 @@ func TestCredentialReceipts(t *testing.T) {
 	}{
 		{
 			"create", http.MethodPost, "/api/v1/user", "/api/v1/user",
-			`{"data":{"user":{"id":9007199254740993},"password":"fixture"},"error":{}}`,
+			`{"data":{"user":{"id":9007199254740993,"password_hash":"fixture"},"password":"fixture"},"error":{}}`,
 			`{"data":{"user":{"id":9007199254740993}},"error":{}}`,
 		},
 		{
@@ -29,8 +29,8 @@ func TestCredentialReceipts(t *testing.T) {
 		},
 		{
 			"list", http.MethodGet, "/api/v1/user/accounts", "/api/v1/user/accounts",
-			`{"data":{"items":[{"id":42,"password_hash":"fixture"}],"total":1},"error":{}}`,
-			`{"data":{"items":[{"id":42}],"total":1},"error":{}}`,
+			`{"data":{"items":[{"id":42,"password_hash":"fixture","nested":[{"password":"fixture","keep":true}]}],"total":1},"error":{}}`,
+			`{"data":{"items":[{"id":42,"nested":[{"keep":true}]}],"total":1},"error":{}}`,
 		},
 		{
 			"employee list", http.MethodGet, "/api/v1/user", "/api/v1/user",
@@ -80,6 +80,35 @@ func TestCredentialReceipts(t *testing.T) {
 			historical := request("historical")
 			if historical.Code != http.StatusOK || historical.Body.String() != tc.safe || calls != 1 {
 				t.Fatal("historical replay exposed credentials or executed the handler")
+			}
+		})
+	}
+}
+
+func TestCredentialRoutesRejectDurableOperation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ method, route, path string }{
+		{http.MethodPost, "/api/v1/user", "/api/v1/user"},
+		{http.MethodPost, "/api/v1/user/:id/reset-password", "/api/v1/user/42/reset-password"},
+		{http.MethodGet, "/api/v1/user", "/api/v1/user"},
+		{http.MethodGet, "/api/v1/user/accounts", "/api/v1/user/accounts"},
+	} {
+		t.Run(tc.method+" "+tc.route, func(t *testing.T) {
+			t.Parallel()
+			repo := newFakeRepo()
+			router := gin.New()
+			router.Use(setUser(), idem.New(repo, nil, nil).Handler())
+			router.Handle(tc.method, tc.route, func(c *gin.Context) {
+				t.Error("credential handler executed for a durable operation")
+				c.Status(http.StatusOK)
+			})
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Operation-Id", "credential-operation")
+			req.Header.Set(headerKey, "credential-operation")
+			result := httptest.NewRecorder()
+			router.ServeHTTP(result, req)
+			if result.Code != http.StatusBadRequest || repo.claims != 0 {
+				t.Fatalf("credential operation was not rejected before claiming: %d", result.Code)
 			}
 		})
 	}

@@ -19,7 +19,7 @@ import (
 func TestSessionRotationTransactionAndRevocation(t *testing.T) {
 	t.Parallel()
 	repo := rotationFixture(t)
-	const userID = 42
+	const userID = 142
 	ctx := t.Context()
 	expires := time.Now().Add(time.Hour)
 	old, err := repo.CreateSession(ctx, userID, "fixture-old", expires, pgtype.Int8{})
@@ -50,7 +50,7 @@ func TestSessionRotationTransactionAndRevocation(t *testing.T) {
 
 func verifyConcurrentRevocation(t *testing.T, repo *repository.AuthRepository, oldID int64, expires time.Time) {
 	t.Helper()
-	const userID = 42
+	const userID = 142
 	rotated := make(chan struct{})
 	release := make(chan struct{})
 	rotationDone := make(chan error, 1)
@@ -103,7 +103,7 @@ func verifyConcurrentRevocation(t *testing.T, repo *repository.AuthRepository, o
 
 func verifyLiveReplacementBranch(t *testing.T, repo *repository.AuthRepository, expires time.Time) {
 	t.Helper()
-	const userID = 42
+	const userID = 142
 	ctx := t.Context()
 	root, err := repo.CreateSession(ctx, userID, "branch-root", expires, pgtype.Int8{})
 	if err != nil {
@@ -113,16 +113,20 @@ func verifyLiveReplacementBranch(t *testing.T, repo *repository.AuthRepository, 
 	if _, err = repo.CreateSession(ctx, userID, "branch-expired", time.Now().Add(-time.Hour), parent); err != nil {
 		t.Fatal(err)
 	}
+	sibling, err := repo.CreateSession(ctx, userID, "branch-sibling", expires, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
 	live, err := repo.CreateSession(ctx, userID, "branch-live", expires, parent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	found, err := repo.FindSessionByReplacedBy(ctx, root.ID)
-	if err != nil || found.ID != live.ID {
+	if err != nil || found.ID != sibling.ID {
 		t.Fatal("expired branch hid live descendant", err)
 	}
 	if err = repo.WithUserSessions(ctx, userID, func(ctx context.Context) error {
-		return repo.RevokeSessionFamily(ctx, root.ID)
+		return repo.RevokeSessionFamily(ctx, live.ID)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +158,7 @@ func rotationFixture(t *testing.T) *repository.AuthRepository {
 	}
 	if _, err = pool.Exec(
 		t.Context(),
-		`INSERT INTO users(id,last_name,first_name,username,password_hash) VALUES(42,'Example','Auth','erp138-fixture','fixture-only')`,
+		`INSERT INTO users(id,last_name,first_name,username,password_hash) VALUES(142,'Example','Auth','erp138-fixture','fixture-only')`,
 	); err != nil {
 		t.Fatal(err)
 	}

@@ -26,8 +26,8 @@ func TestReadPolicySnapshotCommittedIsolation(t *testing.T) {
 	if _, err = mutation.Exec(t.Context(), "UPDATE erp136_snapshot_fixture SET value=2"); err != nil {
 		t.Fatal(err)
 	}
-	ctx := database.WithTx(t.Context(), mutation)
-	err = repo.ReadPolicySnapshot(ctx, func(snapshot context.Context) error {
+	verifyAmbientSnapshotRejected(database.WithTx(t.Context(), mutation), t, repo)
+	err = repo.ReadPolicySnapshot(t.Context(), func(snapshot context.Context) error {
 		tx, ok := database.TxFrom(snapshot)
 		if !ok || tx == mutation {
 			t.Fatal("snapshot reused mutation transaction")
@@ -63,6 +63,16 @@ func TestReadPolicySnapshotCommittedIsolation(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func verifyAmbientSnapshotRejected(ctx context.Context, t *testing.T, repo *repository.RuleRepository) {
+	t.Helper()
+	if err := repo.ReadPolicySnapshot(ctx, func(context.Context) error {
+		t.Fatal("snapshot callback ran with an ambient transaction")
+		return nil
+	}); err == nil {
+		t.Fatal("ambient transaction was accepted")
 	}
 }
 

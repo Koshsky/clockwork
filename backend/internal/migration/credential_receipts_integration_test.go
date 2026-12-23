@@ -18,9 +18,9 @@ func TestCredentialReceiptUpgrade(t *testing.T) {
 	_, err = pool.Exec(
 		t.Context(),
 		`INSERT INTO idempotency_keys(key,user_id,method,path,response_status,response_body,expires_at) VALUES
- ('create',7,'POST','/api/v1/user',201,'{"data":{"user":{"id":42},"password":"fixture"},"error":{}}',now()+interval '1 day'),
+ ('create',7,'POST','/api/v1/user',201,'{"data":{"user":{"id":42,"password_hash":"fixture"},"password":"fixture"},"error":{}}',now()+interval '1 day'),
  ('reset',7,'POST','/api/v1/user/42/reset-password',200,'{"data":{"password":"fixture"},"error":{}}',now()+interval '1 day'),
- ('list',7,'GET','/api/v1/user/accounts',200,'{"data":{"items":[{"id":42,"password_hash":"fixture"},{"id":43}],"total":2},"error":{}}',now()+interval '1 day'),
+ ('list',7,'GET','/api/v1/user/accounts',200,'{"data":{"items":[{"id":42,"password_hash":"fixture"},{"id":43,"password":"fixture"}],"total":2},"error":{}}',now()+interval '1 day'),
  ('other',7,'POST','/api/v1/task',201,'{"data":{"id":99},"error":{}}',now()+interval '1 day'),
  ('pending',7,'POST','/api/v1/user',0,NULL,now()+interval '1 day')`,
 	)

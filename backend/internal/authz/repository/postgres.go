@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
@@ -43,6 +44,9 @@ func (r *RuleRepository) q(ctx context.Context) *sqlc.Queries {
 // ReadPolicySnapshot reads a single committed, repeatable snapshot independently
 // of any mutation transaction. The read-only transaction has no writes to commit.
 func (r *RuleRepository) ReadPolicySnapshot(ctx context.Context, read func(context.Context) error) error {
+	if _, ok := database.TxFrom(ctx); ok {
+		return errors.New("committed policy snapshot requires a context without an active transaction")
+	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err
