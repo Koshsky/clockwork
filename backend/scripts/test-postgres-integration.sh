@@ -34,7 +34,7 @@ MIGRATION_TEST_DATABASE_URL=$(dsn erp_migrator_rotation) go test -count=1 -paral
 MIGRATION_TEST_DATABASE_URL=$(dsn erp_migrator_profile) go test -count=1 -parallel=1 ./internal/user/repository
 MIGRATION_TEST_DATABASE_URL=$(dsn erp_migrator_snapshot) go test -count=1 -parallel=1 ./internal/authz/repository
 docker exec "$postgres_name" psql -v ON_ERROR_STOP=1 -U erp -d erp_migrator_schedule -c 'CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;' >/dev/null
-MIGRATION_TEST_DATABASE_URL=$(dsn erp_migrator_schedule) go test -count=1 -parallel=1 ./internal/migration -run 'TestSchedulingInvariants|TestLastAdminAndExpiredSessions|TestCalendarClipsAbsencesToEmployment'
+MIGRATION_TEST_DATABASE_URL=$(dsn erp_migrator_schedule) go test -count=1 -parallel=1 ./internal/migration -run 'TestSchedulingInvariants|TestLastAdminAndExpiredSessions|TestCalendarClipsAbsencesToEmployment|TestProcessShorteningPreservesLinkedDurations|TestSessionFamilySurvivesPredecessorCleanup'
 MIGRATION_TEST_DATABASE_URL=$(dsn erp_migrator_schedule) go test -count=1 -parallel=1 ./internal/project_mgmt/task_dependency/repository -run TestAtomicScheduleCascade
 METRICS_TEST_DATABASE_URL=$(dsn clockwork_metrics_ci) go test -count=1 ./internal/database
 ERP_READINESS_TEST_DSN=$(dsn erp_readiness_ci) go test -count=1 ./internal/server

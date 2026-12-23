@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-23
+
+Planned release block: 2026-12-21.
+
 ### Fixed
 
 - Task dependency graphs reject cycles of any depth; cascading graph and date changes run transactionally.
 
-- Shortening project and process intervals correctly bounds child dates.
+- Shortening project and process intervals preserves valid dependency schedules and rejects impossible constraints atomically.
 
 - Employee resource transfers run atomically and check the previous membership.
 
@@ -19,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The last administrator cannot be removed or demoted.
 
-- Expired refresh session cleanup preserves newer sessions.
+- Expired refresh session cleanup preserves newer sessions and keeps family-wide logout intact.
 
 - Denied Redis rate-limit requests no longer credit elapsed time twice.
 

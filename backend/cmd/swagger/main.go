@@ -11,7 +11,7 @@ import (
 )
 
 //	@title			Enterprise Resource Planning
-//	@version		1.8.2
+//	@version		1.8.3
 //	@description	For managing the enterprise's universal resources
 //	@termsOfService	http://swagger.io/terms/
 
