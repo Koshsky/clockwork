@@ -1,9 +1,8 @@
 # MVS ERP — desktop wrapper (Electron)
 
 Wraps the built vite frontend (`dist/`) into a native desktop application
-(Windows / macOS / Linux). The app works online and offline (IndexedDB +
-local http) and connects to an external backend via API_URL (set on the
-"Synchronization" screen or in the pre-login settings).
+(Windows / macOS / Linux). The app works online and offline through the native SQLite store and
+connects to a backend selected in the desktop settings.
 
 ## How it works
 
@@ -12,9 +11,10 @@ local http) and connects to an external backend via API_URL (set on the
   on root paths `/precache-manifest.json`, `/assets/*` — over `http` they work
   without code changes (unlike `file://`).
 - `preload.js` exposes a minimal `window.erpDesktop` API to the renderer via
-  `contextBridge` (the `isElectron` flag + safeStorage access for the password).
-- There is no Service Worker (it was removed from the project): offline support
-  comes from the local http server + IndexedDB (data cache and mutation queue).
+  `contextBridge` (typed session, business operations, queue and diagnostics IPC).
+- Offline snapshots and the mutation queue belong to the main-owned SQLite
+  storage worker. The renderer uses the committed projections; all server
+  requests and session credentials stay in main. There is no Service Worker.
 
 ## Building
 
@@ -25,7 +25,7 @@ frontend from sources, so the release never embeds a stale `dist/` (see
 
 ```bash
 cd ../            # services/frontend
-npm run build     # → dist/  (only needed for plain `npm run dist*`)
+node scripts/build-renderer.cjs desktop # → dist/ (only for plain `npm run dist*`)
 ```
 
 Then build the installers (from `desktop/`):
@@ -124,29 +124,31 @@ Dev run (without packaging):
 npm start          # opens an Electron window with the locally served dist/
 ```
 
-## Auto-sync password
+## Session restoration and offline data
 
-The auto-sync password is stored **not in the browser** but in the main
-process via `safeStorage` (OS-level encryption, file in `userData`), and the
-renderer can only access it over IPC
-(`window.erpDesktop.password.get/set/clear`). In a plain browser (non-Electron)
-the password is not stored at all.
+Electron keeps the access token in main memory and stores the refresh credential
+in the OS-protected session vault. Only public identity and session state are
+available to renderers over IPC. The password itself is never persisted.
 
-Auto-sync credentials **are saved automatically at login** (on the login page):
-the login to localStorage, the password to safeStorage; there is no separate
-input on the "Synchronization" screen. On startup the app automatically
-restores the session from the saved credentials
-(`ensureDesktopAutoSyncSession` in `src/offline/sync.ts`) if auto-sync is
-enabled and no session exists — and syncs without a manual login. After an
-explicit "Log out", auto-sync does not log in again until the next manual
-login. Without a network, the login page offers "Log in offline" — a local
-session with cache and a mutation queue.
+On restart, main may restore the last verified account and renew its session.
+An unreachable backend leaves the cached account eligible for offline work. An
+uncertain refresh requires a new online login; logout revokes local eligibility.
+Account scopes preserve outstanding mutations and their snapshots, so another
+account cannot borrow their data or queued edits.
+
+See the [durable storage and session invariant](../docs/no-ttl-local-storage.md)
+and [desktop storage instructions](../AGENTS.md#desktop-storage).
 
 ## Requirements
 
-- Node.js ≥ 20 (for build/packaging).
+- Node.js ≥ 22.12 (for build/packaging).
 - Building the macOS installer requires macOS; the Windows .exe is easier to
   build on Windows (electron-builder can cross-build with limitations).
-- safeStorage works where the OS provides encryption (macOS Keychain, Windows
-  DPAPI, Linux — keyring); if no key is available, the password is simply not
-  saved.
+- safeStorage uses the operating system's key store (macOS Keychain, Windows
+  DPAPI, Linux keyring). If secure encryption is unavailable, the refresh
+  credential is not saved and plaintext storage is never used.
+- Temporary npm overrides for `minimatch`, `semver`, `plist`, and `tar` keep
+  the build-tool dependencies on patched versions while upstream dependencies
+  remain constrained to vulnerable ranges. Re-evaluate the overrides on an
+  electron-builder upgrade and require the native storage/ASAR checks across
+  macOS, Windows and Linux before release.

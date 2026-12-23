@@ -3,6 +3,30 @@
 const { randomUUID } = require('node:crypto')
 const routes = require('./api-routes.json')
 const { bounded } = require('./protocol.cjs')
+const RESPONSE_LIMIT = 8 * 1024 * 1024
+
+async function readResponseText(response) {
+  if (Number(response.headers.get('Content-Length')) > RESPONSE_LIMIT) {
+    await response.body?.cancel().catch(() => {})
+    throw new Error('SESSION_RESPONSE_LIMIT')
+  }
+  if (!response.body) return ''
+  const reader = response.body.getReader(), chunks = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > RESPONSE_LIMIT) throw new Error('SESSION_RESPONSE_LIMIT')
+      chunks.push(value)
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks, size))
+}
 
 function normalizeServer(value) {
   const url = new URL(value)
@@ -41,10 +65,9 @@ function createSessionService({ vault, fetch: fetchRequest, onIdentity = () => {
     try {
       const response = await fetchRequest(base + route, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal, credentials: 'omit', redirect: 'error', cache: 'no-store' })
       // No headers (in particular Set-Cookie) cross the process boundary.
-      const text = await response.text()
-      if (text.length > 8 * 1024 * 1024) throw new Error('SESSION_RESPONSE_LIMIT')
+      const text = await readResponseText(response)
       const data = text ? JSON.parse(text) : null
-      if (!bounded(data, 8 * 1024 * 1024)) throw new Error('SESSION_RESPONSE_LIMIT')
+      if (!bounded(data, RESPONSE_LIMIT)) throw new Error('SESSION_RESPONSE_LIMIT')
       try {
         if (response.status >= 400) observe({ response: { status: response.status, data: { error: { code: data?.error?.code } } } }, { request_id: response.headers?.get('X-Request-ID') }, 'observed')
         if (route === '/about' && response.status === 200) diagnostics?.rememberBackendVersion(data?.data?.version, diagnosticScope)

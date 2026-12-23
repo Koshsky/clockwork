@@ -11,7 +11,7 @@ const defer = () => { let resolve, reject; const promise = new Promise((a,b) => 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const jwt = offset => 'e30.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now()/1000)+offset, jti:crypto.randomUUID() })).toString('base64url') + '.signature'
 const success = (id = 7, refresh = 'secret-refresh') => ({ data: { user: { id, username: 'user'+id, preset:'vp' }, access_token: jwt(3600), refresh_token: refresh }, error:{} })
-const reply = (data, status = 200) => ({ status, text: async () => JSON.stringify(data) })
+const reply = (data, status = 200) => new Response(JSON.stringify(data), { status })
 function fixture(options = {}) {
   const records = {}, calls = []
   const vault = {
@@ -287,4 +287,32 @@ test('renderer cannot supply private durable delivery or revision switches', () 
   const { valid } = require('../desktop/session-ipc.cjs')
   const base = { action: 'api', operation: 'PUT /task/{id}', contextId: 'context', requestId: 'request' }
   assert.equal(valid({ ...base, operationId: 'bypass' }), false); assert.equal(valid({ ...base, revisionProtocol: true }), false)
+})
+
+for (const length of [undefined, '1', 'invalid', '8388609']) test(`HTTP response byte limit cancels the stream (length=${length})`, async () => {
+  const chunk = Buffer.alloc(1024 * 1024, 0x20)
+  let cancelled = false, chunks = 0
+  const options = { headers: length === undefined ? {} : { 'Content-Length': length } }
+  const f = fixture({ fetch: async url => url.endsWith('/project') ? new Response(new ReadableStream({
+    pull(controller) { chunks++; controller.enqueue(chunk) },
+    cancel() { cancelled = true },
+  }), options) : reply(success()) })
+  await f.login()
+  await assert.rejects(f.service.api('window', api(f.service)), { message: 'SESSION_RESPONSE_LIMIT' })
+  assert.equal(cancelled, true)
+  assert.ok(chunks <= (length === '8388609' ? 1 : 10))
+  assert.equal(f.service.status().mode, 'online')
+})
+
+test('the HTTP response byte reader preserves UTF-8 crossing chunk boundaries and empty responses', async () => {
+  const value = { data: { title: 'План' }, error: {} }
+  const bytes = Buffer.from(JSON.stringify(value)), split = bytes.indexOf(Buffer.from('П')) + 1
+  let empty = false
+  const f = fixture({ fetch: async url => !url.endsWith('/project') ? reply(success()) : empty ? new Response(null, { status: 204 }) : new Response(new ReadableStream({
+    start(controller) { controller.enqueue(bytes.subarray(0, split)); controller.enqueue(bytes.subarray(split)); controller.close() },
+  })) })
+  await f.login()
+  assert.deepEqual(await f.service.api('window', api(f.service)), { status: 200, data: value })
+  empty = true
+  assert.deepEqual(await f.service.api('window', api(f.service)), { status: 204, data: null })
 })
