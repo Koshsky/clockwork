@@ -112,5 +112,12 @@
   "durable operations unavailable": "Долговечное подтверждение операций недоступно",
   "revision storage unavailable": "Недоступно хранилище версий",
   "data changed; reload before retrying": "Данные изменились. Обновите их перед повторной попыткой.",
-  "invalid revision preconditions": "Некорректные условия проверки версии"
+  "invalid revision preconditions": "Некорректные условия проверки версии",
+  "invalid resource transfer": "некорректный перенос между ресурсами",
+  "resource membership changed": "принадлежность сотрудника к ресурсу изменилась",
+  "invalid task dates": "некорректные даты задачи",
+  "dependency cascade exceeds process dates": "каскад зависимостей выходит за границы процесса",
+  "invalid task dependency graph": "некорректный граф зависимостей задач",
+  "dependency cascade unavailable": "каскад зависимостей недоступен",
+  "task dates violate dependency constraints": "Даты задач нарушают ограничения зависимостей"
 }

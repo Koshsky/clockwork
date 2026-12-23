@@ -17,7 +17,7 @@ import (
 const addMember = `-- name: AddMember :exec
 INSERT INTO resource_members (resource_id, user_id)
 VALUES ($1::bigint, $2::bigint)
-ON CONFLICT DO NOTHING
+ON CONFLICT (resource_id, user_id) DO NOTHING
 `
 
 type AddMemberParams struct {
@@ -126,6 +126,17 @@ WHERE id = $1
 func (q *Queries) DeleteResource(ctx context.Context, resourceID int64) error {
 	_, err := q.db.Exec(ctx, deleteResource, resourceID)
 	return err
+}
+
+const findMemberResource = `-- name: FindMemberResource :one
+SELECT resource_id FROM resource_members WHERE user_id = $1::bigint
+`
+
+func (q *Queries) FindMemberResource(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, findMemberResource, userID)
+	var resource_id int64
+	err := row.Scan(&resource_id)
+	return resource_id, err
 }
 
 const findResource = `-- name: FindResource :one
@@ -417,6 +428,25 @@ func (q *Queries) ListResourcesByOwnerID(ctx context.Context, ownerID int64) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveMember = `-- name: MoveMember :execrows
+UPDATE resource_members SET resource_id = $1::bigint
+WHERE user_id = $2::bigint AND resource_id = $3::bigint
+`
+
+type MoveMemberParams struct {
+	TargetResourceID int64 `json:"target_resource_id"`
+	UserID           int64 `json:"user_id"`
+	FromResourceID   int64 `json:"from_resource_id"`
+}
+
+func (q *Queries) MoveMember(ctx context.Context, arg MoveMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveMember, arg.TargetResourceID, arg.UserID, arg.FromResourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const ownerChain = `-- name: OwnerChain :one

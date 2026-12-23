@@ -264,11 +264,7 @@ func (m *Middleware) finalize(
 			return
 		}
 		if cerr := tx.Commit(ctx); cerr != nil {
-			m.record(c, diagnostics.Legacy, diagnostics.Unknown, cerr)
-			m.logger.ErrorContext(ctx, "idempotency commit failed", "error", cerr, "key", key)
-			cw.reset()
-			response.InternalError(c, m.logger, "idempotency commit failed", cerr)
-			cw.flush()
+			m.handleLegacyCommitError(c, cw, cerr, key, userID, method, path)
 			return
 		}
 		*committed = true
@@ -285,6 +281,37 @@ func (m *Middleware) finalize(
 	if rerr := m.repo.Release(context.WithoutCancel(ctx), key, userID, method, path); rerr != nil {
 		m.logger.ErrorContext(ctx, "idempotency release failed", "error", rerr, "key", key)
 	}
+	cw.flush()
+}
+
+func (m *Middleware) handleLegacyCommitError(
+	c *gin.Context, cw *captureWriter, err error, key string, userID int64, method, path string,
+) {
+	if known, validation := errapi.ScheduleConstraint(err); known {
+		m.rejectScheduleCommit(c, cw, validation, key, userID, method, path)
+		return
+	}
+	m.record(c, diagnostics.Legacy, diagnostics.Unknown, err)
+	m.logger.ErrorContext(c.Request.Context(), "idempotency commit failed", "error", err, "key", key)
+	cw.reset()
+	response.InternalError(c, m.logger, "idempotency commit failed", err)
+	cw.flush()
+}
+
+func (m *Middleware) rejectScheduleCommit(
+	c *gin.Context,
+	cw *captureWriter,
+	validation error,
+	key string,
+	userID int64,
+	method, path string,
+) {
+	m.record(c, diagnostics.Legacy, diagnostics.Rejected, nil)
+	if err := m.repo.Release(context.WithoutCancel(c.Request.Context()), key, userID, method, path); err != nil {
+		m.logger.ErrorContext(c.Request.Context(), "idempotency release failed", "error", err, "key", key)
+	}
+	cw.reset()
+	response.Error(c, m.logger, validation)
 	cw.flush()
 }
 

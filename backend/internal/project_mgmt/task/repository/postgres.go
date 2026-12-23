@@ -210,3 +210,7 @@ func (r *TaskRepository) OwnerChain(ctx context.Context, id int64) (access.Owner
 	}
 	return access.Owners{ProjectOwner: row.ProjectOwner, ProcessOwner: row.ProcessOwner, Owner: row.OwnerID}, nil
 }
+
+func (r *TaskRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return database.WithPlanningWrite(ctx, r.pool, write)
+}

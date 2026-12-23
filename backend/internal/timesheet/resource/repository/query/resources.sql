@@ -98,7 +98,14 @@ ORDER BY u.id ASC;
 -- name: AddMember :exec
 INSERT INTO resource_members (resource_id, user_id)
 VALUES (@resource_id::bigint, @user_id::bigint)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (resource_id, user_id) DO NOTHING;
+
+-- name: MoveMember :execrows
+UPDATE resource_members SET resource_id = @target_resource_id::bigint
+WHERE user_id = @user_id::bigint AND resource_id = @from_resource_id::bigint;
+
+-- name: FindMemberResource :one
+SELECT resource_id FROM resource_members WHERE user_id = @user_id::bigint;
 
 -- name: RemoveMember :exec
 DELETE FROM resource_members

@@ -39,7 +39,7 @@ func TestRevisionUpgradePreservesReceiptsAndUnknownPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err := Status(t.Context(), pool)
-	if err != nil || state.Version != 16 || state.Dirty {
+	if err != nil || state.Version != 18 || state.Dirty {
 		t.Fatalf("revision upgrade: %+v %v", state, err)
 	}
 	_, err = pool.Exec(t.Context(), `
@@ -112,7 +112,7 @@ func TestCombinedOperationMigrationRejectsAheadVersion(t *testing.T) {
 		t.Fatal("a database ahead of the embedded migrations was silently accepted")
 	}
 	state, err := Status(t.Context(), pool)
-	if err != nil || state.Version != 17 || state.Dirty {
+	if err != nil || state.Version != 18 || state.Dirty {
 		t.Fatalf("ahead version was changed: %+v %v", state, err)
 	}
 }

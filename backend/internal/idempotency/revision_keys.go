@@ -229,7 +229,7 @@ func (m *Middleware) revisionObjectKeys(c *gin.Context, kind string, value map[s
 
 func (m *Middleware) revisionBodyKeys(c *gin.Context, kind string, id int64, values map[string]any) ([]string, error) {
 	keys := []string{}
-	for field, parent := range map[string]string{"project_id": revisionProject, "process_id": revisionProcess, "resource_id": revisionResource} {
+	for field, parent := range map[string]string{"project_id": revisionProject, "process_id": revisionProcess, "resource_id": revisionResource, "from_resource_id": revisionResource} {
 		parentID := revisionID(values[field])
 		if kind == revisionProcess && id > 0 && field == "project_id" {
 			current, findErr := m.revisions.RevisionParents(c.Request.Context(), "process_parent", id)

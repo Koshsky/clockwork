@@ -136,3 +136,7 @@ func checkTaskDependencyBoundary(t *testing.T, typ string, start, end date.Date,
 		t.Fatalf("equal dependency boundary rejected: %+v, %v", response, err)
 	}
 }
+
+func (r *guardedRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}

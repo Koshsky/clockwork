@@ -56,7 +56,7 @@ Redis, tracing, JWT or administrator bootstrapping:
 ```
 
 `status` and `--dry-run` create no tables or history records. Adoption itself
-records a baseline but does not apply V10. `up` reports the latest embedded version (currently 16)/dirty false
+records a baseline but does not apply V10. `up` reports the latest embedded version (currently 18)/dirty false
 after a successful upgrade. An already-applied V10 is adopted as 10 and skipped.
 
 V11 enforces matching process/resource owners for assignments and removes

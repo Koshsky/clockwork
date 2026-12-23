@@ -100,13 +100,21 @@ func (m *UserMapper) ApplyUpdateToUser(user *sqlc.User, req dto.UpdateUserReques
 	if req.Position != nil {
 		user.Position = *req.Position
 	}
-	if req.HireDate != nil {
-		t := req.HireDate.Time()
-		user.HireDate = pgtype.Date{Time: t, Valid: true}
+	applyEmploymentDates(user, req)
+}
+
+func applyEmploymentDates(user *sqlc.User, req dto.UpdateUserRequest) {
+	if req.HireDateSet || req.HireDate != nil {
+		user.HireDate = pgtype.Date{}
+		if req.HireDate != nil && *req.HireDate != "" {
+			user.HireDate = pgtype.Date{Time: req.HireDate.Time(), Valid: true}
+		}
 	}
-	if req.TerminationDate != nil {
-		t := req.TerminationDate.Time()
-		user.TerminationDate = pgtype.Date{Time: t, Valid: true}
+	if req.TerminationDateSet || req.TerminationDate != nil {
+		user.TerminationDate = pgtype.Date{}
+		if req.TerminationDate != nil && *req.TerminationDate != "" {
+			user.TerminationDate = pgtype.Date{Time: req.TerminationDate.Time(), Valid: true}
+		}
 	}
 }
 
@@ -129,9 +137,9 @@ func (m *UserMapper) UpdateParams(user *sqlc.User, req dto.UpdateUserRequest) sq
 		ManagerID:          user.ManagerID,
 		SetPosition:        req.Position != nil,
 		Position:           user.Position,
-		SetHireDate:        req.HireDate != nil,
+		SetHireDate:        req.HireDateSet || req.HireDate != nil,
 		HireDate:           user.HireDate,
-		SetTerminationDate: req.TerminationDate != nil,
+		SetTerminationDate: req.TerminationDateSet || req.TerminationDate != nil,
 		TerminationDate:    user.TerminationDate,
 	}
 }

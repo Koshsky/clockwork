@@ -58,20 +58,11 @@ WHERE t.id = @task_id::bigint;
 -- name: DependencyCycle :one
 -- True when inserting task_id -> depends_on_task_id would close a cycle:
 -- the predecessor already (transitively) depends on the dependent task.
--- Walks predecessor links (successor -> predecessor) from the predecessor
--- with a depth cap (a guard against corrupted graphs).
-WITH RECURSIVE walk AS (
-	SELECT depends_on, 1 AS depth
-	FROM (
-		SELECT depends_on_task_id AS depends_on
-		FROM task_dependencies
-		WHERE task_id = @depends_on_task_id::bigint
-	) start_edges
-	UNION ALL
-	SELECT d.depends_on_task_id, w.depth + 1
-	FROM walk w
-	JOIN task_dependencies d ON d.task_id = w.depends_on
-	WHERE w.depth < 100
+-- Visit every reachable predecessor once, even in a corrupted cyclic graph.
+WITH RECURSIVE walk(depends_on) AS (
+	SELECT depends_on_task_id FROM task_dependencies WHERE task_id = @depends_on_task_id::bigint
+	UNION
+	SELECT d.depends_on_task_id FROM walk w JOIN task_dependencies d ON d.task_id = w.depends_on
 )
 SELECT EXISTS (SELECT 1 FROM walk WHERE depends_on = @task_id::bigint);
 
@@ -85,13 +76,32 @@ SELECT
 	p.id AS pred_id,
 	p.title AS pred_title,
 	p.start_date AS pred_start_date,
-	p.end_date AS pred_end_date
+	p.end_date AS pred_end_date,
+	(td.depends_on_task_id = @task_id::bigint)::boolean AS outgoing
 FROM task_dependencies td
-JOIN tasks p ON p.id = td.depends_on_task_id
-WHERE td.task_id = @task_id::bigint
+JOIN tasks p ON p.id = CASE WHEN td.task_id = @task_id::bigint THEN td.depends_on_task_id ELSE td.task_id END
+WHERE td.task_id = @task_id::bigint OR td.depends_on_task_id = @task_id::bigint
 ORDER BY td.id ASC;
 
 -- name: FindTaskDates :one
 SELECT start_date, end_date
 FROM tasks
 WHERE id = @task_id::bigint;
+
+-- name: ListScheduleTasks :many
+SELECT t.id, t.start_date, t.end_date, t.title,
+       COALESCE(t.owner_id, 0)::bigint AS owner_id,
+       COALESCE(p.owner_id, 0)::bigint AS process_owner,
+       COALESCE(pr.owner_id, 0)::bigint AS project_owner,
+       p.start_date AS process_start, p.end_date AS process_end
+FROM tasks t JOIN processes p ON p.id = t.process_id JOIN projects pr ON pr.id = p.project_id
+WHERE t.process_id = (SELECT process_id FROM tasks WHERE id = @task_id::bigint)
+  AND t.parent_id IS NULL ORDER BY t.id;
+
+-- name: ListScheduleDependencies :many
+SELECT d.* FROM task_dependencies d JOIN tasks t ON t.id = d.task_id
+WHERE t.process_id = (SELECT process_id FROM tasks WHERE id = @task_id::bigint) ORDER BY d.id;
+
+-- name: UpdateScheduleDates :exec
+UPDATE tasks SET start_date = @start_date::date, end_date = @end_date::date, updated_at = NOW()
+WHERE id = @id::bigint;

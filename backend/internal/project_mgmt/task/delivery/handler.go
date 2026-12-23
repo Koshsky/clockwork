@@ -214,7 +214,16 @@ func (h *TaskHandler) UpdateTask(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.service.UpdateTask(c.Request.Context(), id, body)
+	requestCtx := c.Request.Context()
+	if body.Cascade {
+		actor, accessErr := userctx.GetUser(c)
+		if accessErr != nil {
+			response.Unauthorized(c, errors.CodeUnauthorized, "authentication required")
+			return
+		}
+		requestCtx = access.WithActor(requestCtx, actor)
+	}
+	updated, err := h.service.UpdateTask(requestCtx, id, body)
 	if err != nil {
 		response.Error(c, h.logger, err)
 		return

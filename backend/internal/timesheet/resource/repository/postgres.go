@@ -19,6 +19,7 @@ import (
 
 type ResourceRepository struct {
 	logger *slog.Logger
+	pool   *pgxpool.Pool
 	db     *sqlc.Queries
 }
 
@@ -26,6 +27,7 @@ type ResourceRepository struct {
 func NewResourceRepository(logger *slog.Logger, pool *pgxpool.Pool) *ResourceRepository {
 	return &ResourceRepository{
 		logger: logger.With("component", "resource_repository"),
+		pool:   pool,
 		db:     sqlc.New(pool),
 	}
 }
@@ -183,7 +185,31 @@ func (r *ResourceRepository) ListMembersByResourceID(
 }
 
 func (r *ResourceRepository) AddMember(ctx context.Context, resourceID, userID int64) error {
-	return r.q(ctx).AddMember(ctx, sqlc.AddMemberParams{ResourceID: resourceID, UserID: userID})
+	return errapi.MapPgConstraint(r.q(ctx).AddMember(ctx, sqlc.AddMemberParams{ResourceID: resourceID, UserID: userID}))
+}
+
+func (r *ResourceRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return database.WithPlanningWrite(ctx, r.pool, write)
+}
+
+func (r *ResourceRepository) MoveMember(ctx context.Context, resourceID, fromID, userID int64) error {
+	changed, err := r.q(ctx).MoveMember(ctx, sqlc.MoveMemberParams{
+		TargetResourceID: resourceID, FromResourceID: fromID, UserID: userID,
+	})
+	if err != nil {
+		return errapi.MapPgConstraint(err)
+	}
+	if changed == 1 {
+		return nil
+	}
+	current, err := r.q(ctx).FindMemberResource(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil && current == resourceID {
+		return nil
+	}
+	return errapi.Conflict("resource membership changed")
 }
 
 func (r *ResourceRepository) RemoveMember(ctx context.Context, resourceID, userID int64) error {

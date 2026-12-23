@@ -18,3 +18,13 @@ func FromPgInvalidParam(err error) error {
 	}
 	return err
 }
+
+// ScheduleConstraint maps only the named deferred scheduling constraint. A
+// positive result proves PostgreSQL rejected the transaction at commit.
+func ScheduleConstraint(err error) (bool, error) {
+	var pgErr *pgconn.PgError
+	if !stderrors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "task_dependency_dates" {
+		return false, err
+	}
+	return true, BadRequest("task dates violate dependency constraints")
+}

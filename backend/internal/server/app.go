@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -265,6 +266,14 @@ func (a *App) waitForServer(timeout time.Duration) error {
 }
 
 func (a *App) Stop(ctx context.Context) error {
+	var shutdownErr error
+	if a.httpServer != nil {
+		shutdownErr = a.httpServer.Shutdown(ctx)
+		if shutdownErr != nil {
+			// Close active connections after the graceful shutdown deadline.
+			_ = a.httpServer.Close()
+		}
+	}
 	if err := a.metrics.Stop(ctx); err != nil {
 		a.logger.WarnContext(ctx, "metrics shutdown failed", "error", err)
 	}
@@ -275,7 +284,13 @@ func (a *App) Stop(ctx context.Context) error {
 		a.auditMw.Stop(ctx)
 	}
 	if a.pool != nil {
-		a.pool.Close()
+		closed := make(chan struct{})
+		go func() { a.pool.Close(); close(closed) }()
+		select {
+		case <-closed:
+		case <-ctx.Done():
+			shutdownErr = errors.Join(shutdownErr, ctx.Err())
+		}
 	}
 	if a.redisClient != nil {
 		if err := a.redisClient.Close(); err != nil {
@@ -283,17 +298,14 @@ func (a *App) Stop(ctx context.Context) error {
 		}
 	}
 	if err := a.profiler.Stop(ctx); err != nil {
-		return err
+		shutdownErr = errors.Join(shutdownErr, err)
 	}
 	if a.tracer != nil {
 		if err := a.tracer.Shutdown(ctx); err != nil {
 			a.logger.ErrorContext(ctx, "tracing shutdown failed", "error", err)
 		}
 	}
-	if a.httpServer != nil {
-		return a.httpServer.Shutdown(ctx)
-	}
-	return nil
+	return shutdownErr
 }
 
 // requestID is server-owned so arbitrary inbound headers cannot become log data.

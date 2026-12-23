@@ -3,14 +3,17 @@ package repository
 
 import (
 	"context"
+	stderrors "errors"
 	"log/slog"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	errapi "github.com/Koshsky/erp-backend/pkg/errors"
 
 	"github.com/Koshsky/erp-backend/internal/database"
 	"github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency/repository/sqlc"
+	"github.com/Koshsky/erp-backend/pkg/date"
 )
 
 type TaskDependencyRepository struct {
@@ -50,6 +53,10 @@ func (r *TaskDependencyRepository) CreateDependency(
 		Type:            typ,
 	})
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if stderrors.As(err, &pgErr) && pgErr.ConstraintName == "task_dependencies_acyclic" {
+			return nil, errapi.NewValidationError("связь создала бы цикл зависимостей")
+		}
 		return nil, errapi.MapPgConstraint(errapi.FromPgInvalidParam(err))
 	}
 	return &row, nil
@@ -149,4 +156,25 @@ func (r *TaskDependencyRepository) FindTaskDates(
 	taskID int64,
 ) (sqlc.FindTaskDatesRow, error) {
 	return r.q(ctx).FindTaskDates(ctx, taskID)
+}
+
+func (r *TaskDependencyRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return database.WithPlanningWrite(ctx, r.pool, write)
+}
+
+func (r *TaskDependencyRepository) ListScheduleTasks(
+	ctx context.Context,
+	taskID int64,
+) ([]sqlc.ListScheduleTasksRow, error) {
+	return r.q(ctx).ListScheduleTasks(ctx, taskID)
+}
+
+func (r *TaskDependencyRepository) ListScheduleDependencies(
+	ctx context.Context,
+	taskID int64,
+) ([]sqlc.TaskDependency, error) {
+	return r.q(ctx).ListScheduleDependencies(ctx, taskID)
+}
+func (r *TaskDependencyRepository) UpdateScheduleDates(ctx context.Context, taskID int64, start, end date.Date) error {
+	return r.q(ctx).UpdateScheduleDates(ctx, sqlc.UpdateScheduleDatesParams{ID: taskID, StartDate: start, EndDate: end})
 }

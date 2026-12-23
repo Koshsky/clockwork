@@ -1,6 +1,10 @@
 package dto
 
-import "github.com/Koshsky/erp-backend/pkg/date"
+import (
+	"encoding/json"
+
+	"github.com/Koshsky/erp-backend/pkg/date"
+)
 
 // UserPermissionInput — an individual permission override of a created user:
 // an explicit grant (granted=true, scope) or revoke (granted=false, scope ignored).
@@ -30,15 +34,37 @@ type CreateUserRequest struct {
 }
 
 type UpdateUserRequest struct {
-	LastName        *string    `json:"last_name"        example:"Иванов"`
-	FirstName       *string    `json:"first_name"       example:"Иван"`
-	MiddleName      *string    `json:"middle_name"      example:"Иванович"`
-	Username        *string    `json:"username"         example:"ivanov"`
-	Preset          *string    `json:"preset"           example:"worker"`
-	ManagerID       *int64     `json:"manager_id"       example:"5"`
-	Position        *string    `json:"position"         example:"Инженер 2 категории"`
-	HireDate        *date.Date `json:"hire_date"        example:"2025-01-10"          format:"date"`
-	TerminationDate *date.Date `json:"termination_date" example:"2026-12-31"          format:"date"`
+	LastName           *string    `json:"last_name"        example:"Иванов"`
+	FirstName          *string    `json:"first_name"       example:"Иван"`
+	MiddleName         *string    `json:"middle_name"      example:"Иванович"`
+	Username           *string    `json:"username"         example:"ivanov"`
+	Preset             *string    `json:"preset"           example:"worker"`
+	ManagerID          *int64     `json:"manager_id"       example:"5"`
+	Position           *string    `json:"position"         example:"Инженер 2 категории"`
+	HireDate           *date.Date `json:"hire_date"        example:"2025-01-10"          format:"date" extensions:"x-nullable"`
+	TerminationDate    *date.Date `json:"termination_date" example:"2026-12-31"          format:"date" extensions:"x-nullable"`
+	HireDateSet        bool       `json:"-"`
+	TerminationDateSet bool       `json:"-"`
+}
+
+// UnmarshalJSON distinguishes omission from an explicit null employment date.
+func (r *UpdateUserRequest) UnmarshalJSON(raw []byte) error {
+	type request UpdateUserRequest
+	var decoded request
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	var dates struct {
+		HireDate        json.RawMessage `json:"hire_date"`
+		TerminationDate json.RawMessage `json:"termination_date"`
+	}
+	if err := json.Unmarshal(raw, &dates); err != nil {
+		return err
+	}
+	*r = UpdateUserRequest(decoded)
+	r.HireDateSet = dates.HireDate != nil
+	r.TerminationDateSet = dates.TerminationDate != nil
+	return nil
 }
 
 type ChangePasswordRequest struct {

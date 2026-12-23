@@ -2,6 +2,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
@@ -25,12 +26,14 @@ func TestReadinessPostgres(t *testing.T) {
 	); err != nil {
 		t.Fatal("fixture setup failed")
 	}
+	version := newReadiness(pool).expected
+	row := func(v int64, dirty bool) string { return fmt.Sprintf("(%d,%t)", v, dirty) }
 	for _, tc := range []struct {
 		rows  string
 		ready bool
 	}{
-		{"", false}, {"(15,false)", false}, {"(17,false)", false}, {"(16,true)", false},
-		{"(16,false),(16,false)", false}, {"(16,false)", true},
+		{"", false}, {row(version-1, false), false}, {row(version+1, false), false}, {row(version, true), false},
+		{row(version, false) + "," + row(version, false), false}, {row(version, false), true},
 	} {
 		if _, err = pool.Exec(t.Context(), "TRUNCATE schema_migrations"); err != nil {
 			t.Fatal("fixture reset failed")

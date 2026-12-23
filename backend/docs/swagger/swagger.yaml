@@ -2,6 +2,11 @@ basePath: /api/v1
 definitions:
   dto.AddMemberRequest:
     properties:
+      from_resource_id:
+        description: FromResourceID opts into an atomic move from the expected prior
+          membership.
+        example: 2
+        type: integer
       user_id:
         example: 7
         type: integer
@@ -238,6 +243,8 @@ definitions:
     type: object
   dto.CreateDependencyRequest:
     properties:
+      cascade:
+        type: boolean
       depends_on_task_id:
         example: 10
         type: integer
@@ -1281,6 +1288,8 @@ definitions:
     type: object
   dto.UpdateDependencyRequest:
     properties:
+      cascade:
+        type: boolean
       type:
         enum:
         - fs
@@ -1399,6 +1408,8 @@ definitions:
     type: object
   dto.UpdateTaskRequest:
     properties:
+      cascade:
+        type: boolean
       color:
         example: '#0f83c4'
         type: string
@@ -1435,6 +1446,7 @@ definitions:
         example: "2025-01-10"
         format: date
         type: string
+        x-nullable: true
       last_name:
         example: Иванов
         type: string
@@ -1454,6 +1466,7 @@ definitions:
         example: "2026-12-31"
         format: date
         type: string
+        x-nullable: true
       username:
         example: ivanov
         type: string
@@ -4090,7 +4103,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Attach a user to a resource (vp — only own subordinates)
+      description: Attach a user to a resource (vp — only own subordinates), or atomically
+        move from the expected from_resource_id
       parameters:
       - description: Resource ID
         in: path
