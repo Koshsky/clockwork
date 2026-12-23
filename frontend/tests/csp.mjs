@@ -47,7 +47,8 @@ async function checkFeatures(server, profile) {
     await page.locator('input[autocomplete=username]').fill('admin')
     await page.locator('input[autocomplete=current-password]').fill(password)
     await page.locator('button[type=submit]').click()
-    await expect(page).not.toHaveURL(/\/login/)
+    // Native login waits for the bounded OS-keychain availability and encryption calls.
+    await expect(page).not.toHaveURL(/\/login/, { timeout: native ? 15000 : 5000 })
     await page.waitForLoadState('networkidle')
     await page.evaluate(async () => (await import('/src/platform/current.ts')).currentRuntime.value?.stop())
     if (native) {

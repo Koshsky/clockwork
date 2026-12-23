@@ -1284,7 +1284,7 @@ export const useAppStore = defineStore('app', () => {
   async function updateUser(id: number, patch: DtoUpdateUserRequest): Promise<boolean> {
     patch = { ...patch }
     const result = await runOnlineCommand({
-      key: ['account.update', id, patch],
+      key: ['account.update', id, patch], target: ['account.profile', id],
       call: request => applicationServices.users.update(id, patch, request),
       apply: async () => { await loadAdminUsers(); if (!isOffline.value) scheduleDomainRefresh(['user']) },
       onConfirmed: () => { adminUsersError.value = null },
@@ -1296,7 +1296,7 @@ export const useAppStore = defineStore('app', () => {
   /** Sets/unsets a user's manager (manager_id: null — no manager) */
   async function updateManager(id: number, managerId: number | null): Promise<boolean> {
     const result = await runOnlineCommand({
-      key: ['account.manager', id, managerId],
+      key: ['account.manager', id, managerId], target: ['account.manager', id],
       call: request => applicationServices.users.setManager(id, { manager_id: managerId ?? undefined }, request),
       apply: async () => { await loadAdminUsers(); if (!isOffline.value) scheduleDomainRefresh(['user']) },
       onConfirmed: () => { adminUsersError.value = null },

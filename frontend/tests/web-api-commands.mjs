@@ -61,8 +61,12 @@ async function runtime(page) {
     window.fixture = { app: store.useAppStore(), planning: store.usePlanningStore(), timesheet: store.useTimesheetStore(), rbac: store.useRbacStore(), auth: store.useAuthStore(), commands }
   })
 }
-async function act(page, domain, action, args = []) {
-  const result = await page.evaluate(({ domain, action, args }) => window.fixture[domain][action](...args), { domain, action, args })
+async function act(page, domain, action, args = [], intent) {
+  const result = await page.evaluate(async ({ domain, action, args, intent }) => {
+    if (!intent) return window.fixture[domain][action](...args)
+    const { withCommandIntent } = await import('/src/store/data/commandIntent.ts')
+    return withCommandIntent(intent, () => window.fixture[domain][action](...args))
+  }, { domain, action, args, intent })
   if (result === false) console.log('RESULT', domain, action, await page.evaluate(() => [window.fixture.planning.error, window.fixture.app.resourcesError, window.fixture.timesheet.error].filter(Boolean)))
   return result
 }
@@ -100,7 +104,22 @@ try {
   const resource = (await call('GET', 'resources?limit=500')).items.find(row => row.code === prefix); resources.push(resource.id)
   expect(await act(page, 'app', 'updateResource', [resource.id, { title: prefix + '-edited' }])).toBe(true)
   const employee = await act(page, 'app', 'createUser', [{ username: prefix, first_name: 'Fixture', last_name: 'Commands', manager_id: login.user.id, preset: 'worker' }]); users.push(employee.user.id)
-  expect(await act(page, 'app', 'updateUser', [employee.user.id, { position: 'Acceptance' }])).toBe(true)
+  const profileStart = writes.length
+  fault = { kind: 'lost', path: `/api/v1/user/${employee.user.id}` }
+  expect(await act(page, 'app', 'updateUser', [employee.user.id, { position: 'Acceptance' }], 'profile-editor')).toBe(false)
+  const profileKey = lost.key
+  fault = null
+  await page.locator('.ml-command-status button').filter({ hasText: 'Повторить отправку' }).click()
+  await expect(page.locator('.ml-command-status')).toHaveCount(0)
+  expect(await act(page, 'app', 'updateUser', [employee.user.id, { position: 'Changed' }], 'profile-editor')).toBe(true)
+  expect(await act(page, 'app', 'updateUser', [employee.user.id, { position: 'Acceptance' }], 'profile-editor')).toBe(true)
+  const profileWrites = writes.slice(profileStart).filter(row => row.path === `/api/v1/user/${employee.user.id}`)
+  expect(profileWrites.map(row => row.body.position)).toEqual(['Acceptance', 'Acceptance', 'Changed', 'Acceptance'])
+  expect(profileWrites[0].key).toBe(profileKey)
+  expect(profileWrites[1].key).toBe(profileKey)
+  expect(profileWrites[3].key).not.toBe(profileKey)
+  expect((await call('GET', `user/accounts/${employee.user.id}`)).position).toBe('Acceptance')
+  report.push('PASS profile A → receipt retry → B → A uses the current target revision')
   expect(await act(page, 'app', 'updateManager', [employee.user.id, login.user.id])).toBe(true)
   expect(await act(page, 'app', 'addResourceMember', [resource.id, employee.user.id])).toBe(true)
   expect(await act(page, 'timesheet', 'createState', [{ code: prefix, name: prefix, is_available: false }])).toBe(true)
@@ -126,17 +145,24 @@ try {
   expect(await act(page, 'planning', 'addTaskDependency', [successor.id, task.id, 'fs'])).toBe(true)
   const dependency = (await call('GET', 'planning/tasks')).processes.find(row => row.id === processRow.id).dependencies[0]
   expect(await act(page, 'planning', 'changeTaskDependencyType', [dependency.id, successor.id, 'ss'])).toBe(true)
-  fault = { kind: 'lost', path: `/api/v1/task/${successor.id}` }
+  const cascadeStart = writes.length
+  fault = { kind: 'lost', path: `/api/v1/task/${task.id}` }
   expect(await act(page, 'planning', 'moveTask', [task.id, '2026-11-23', '2026-11-29'])).toBe(false)
   const cascadeKey = lost.key
+  const committedCascade = (await call('GET', 'planning/tasks')).processes.find(row => row.id === processRow.id).tasks
+  expect(committedCascade.find(row => row.id === task.id).start_date).toBe('2026-11-23')
+  expect(committedCascade.find(row => row.id === successor.id).start_date).toBe('2026-11-23')
   fault = null
   await page.locator('.ml-command-status button').filter({ hasText: 'Повторить отправку' }).click()
   await expect(page.locator('.ml-command-status')).toHaveCount(0)
-  const cascadeRows = await rows(page)
-  expect(cascadeRows.find(row => row.id === task.id).start_date).toBe('2026-11-23')
-  expect(cascadeRows.find(row => row.id === successor.id).start_date).toBe('2026-11-23')
-  expect(writes.filter(row => row.key === cascadeKey)).toHaveLength(2)
-  report.push('PASS dependency cascade with a partially acknowledged prefix and lost final response: same child keys and complete confirmed dates after retry')
+  await expect.poll(async () => (await rows(page)).find(row => row.id === task.id)?.start_date).toBe('2026-11-23')
+  await expect.poll(async () => (await rows(page)).find(row => row.id === successor.id)?.start_date).toBe('2026-11-23')
+  const cascadeWrites = writes.slice(cascadeStart).filter(row => row.method === 'PUT')
+  expect(cascadeWrites.map(row => ({ path: row.path, key: row.key, cascade: row.body?.cascade }))).toEqual([
+    { path: `/api/v1/task/${task.id}`, key: cascadeKey, cascade: true },
+    { path: `/api/v1/task/${task.id}`, key: cascadeKey, cascade: true },
+  ])
+  report.push('PASS atomic dependency cascade with lost response: both dates committed together, one root request and same-key receipt replay')
   expect(await act(page, 'planning', 'deleteTaskDependency', [dependency.id, successor.id])).toBe(true)
   expect(await act(page, 'planning', 'reorderTasks', [processRow.id, 0, 1])).toBe(true)
   expect(await act(page, 'planning', 'createProcess', [{ ...dates, project_id: project.id, owner_id: login.user.id, title: prefix + '-second' }])).toBe(true)
@@ -174,7 +200,7 @@ try {
 
   fault = { kind: 'lost', path: '/api/v1/task' }
   const title = prefix + '-lost-response'
-  expect(await act(page, 'planning', 'createTask', [{ process_id: processRow.id, title, start_date: '2026-11-23', end_date: '2026-11-29' }])).toBe(false)
+  expect(await act(page, 'planning', 'createTask', [{ process_id: processRow.id, title, start_date: '2026-11-23', end_date: '2026-11-29' }], 'lost-task-editor')).toBe(false)
   expect(lost?.key).toBeTruthy()
   await expect(page.locator('.ml-command-status')).toBeVisible()
   expect(await page.evaluate(() => window.fixture.commands.uncertainCommands.value[0]?.retryable)).toBe(true)
@@ -185,12 +211,16 @@ try {
   await expect(page.locator('.ml-command-status')).toHaveCount(0)
   expect(await page.evaluate(() => window.fixture.planning.error)).toBeNull()
   expect(writes.filter(row => row.body?.title === title).map(row => row.key)).toEqual([lost.key, lost.key])
-  expect(await act(page, 'planning', 'createTask', [{ process_id: processRow.id, title, start_date: '2026-11-23', end_date: '2026-11-29' }])).toBe(true)
+  expect(await act(page, 'planning', 'createTask', [{ process_id: processRow.id, title, start_date: '2026-11-23', end_date: '2026-11-29' }], 'lost-task-editor')).toBe(true)
   expect(writes.filter(row => row.body?.title === title)).toHaveLength(2)
   expect((await rows(page)).filter(row => row.title === title)).toHaveLength(1)
   expect((await call('GET', 'planning/tasks')).processes.flatMap(row => row.tasks || []).filter(row => row.title === title)).toHaveLength(1)
   await noQueue(page)
-  report.push('PASS actual backend commit with lost response, visible unknown status, manual same-key retry and one task in both UI and database')
+  expect(await act(page, 'planning', 'createTask', [{ process_id: processRow.id, title, start_date: '2026-11-23', end_date: '2026-11-29' }], 'another-task-editor')).toBe(true)
+  expect(writes.filter(row => row.body?.title === title)).toHaveLength(3)
+  expect(writes.filter(row => row.body?.title === title).at(-1).key).not.toBe(lost.key)
+  expect((await call('GET', 'planning/tasks')).processes.flatMap(row => row.tasks || []).filter(row => row.title === title)).toHaveLength(2)
+  report.push('PASS actual commit with lost response: same editor acknowledges receipt, separately opened editor submits the same payload as a new task')
 
   // Reload and reconnect must not resurrect failed commands as queued writes.
   await page.reload(); await runtime(page); await refresh(page); await noQueue(page)
