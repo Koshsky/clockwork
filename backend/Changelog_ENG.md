@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Cascading task date changes preserve dependencies and reject incompatible constraints atomically.
+- Shortening project and process intervals preserves valid child schedules and rejects impossible constraints.
 - Employee transfers between resources are atomic and verify previous membership.
 - Resource availability respects employment periods.
 - Employment start and termination dates can be explicitly cleared.
