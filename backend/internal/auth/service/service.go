@@ -5,12 +5,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Koshsky/erp-backend/internal/auth/dto"
@@ -34,10 +36,9 @@ const sessionSweepInterval = 1 * time.Hour
 // genuinely stolen token cannot extend sessions forever.
 const reuseGraceWindow = 60 * time.Second
 
-// refreshChainMaxHops bounds following the replaced_by chain. Chains are
-// acyclic by construction (new session ids grow monotonically); the bound is a
-// defensive guard against corrupted data.
-const refreshChainMaxHops = 10
+type refreshReuseError struct{}
+
+func (refreshReuseError) Error() string { return "invalid refresh token" }
 
 type AuthService struct {
 	logger   *slog.Logger
@@ -78,28 +79,29 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (*dt
 	username = strings.ToLower(strings.TrimSpace(username))
 
 	user, err := s.users.FindUserByUsername(ctx, username)
-	if err != nil {
+	if err != nil || user == nil {
 		return nil, fmt.Errorf("invalid credentials")
 	}
 
-	if err = hasher.Compare(user.PasswordHash, password); err != nil {
+	// Verify the expensive password hash before taking the account lock.
+	if hasher.Compare(user.PasswordHash, password) != nil {
 		return nil, fmt.Errorf("invalid credentials")
 	}
 
-	refresh, err := s.issueSession(ctx, user.ID, 0)
+	var result *dto.SessionResult
+	err = s.sessions.WithUserSessions(ctx, user.ID, func(ctx context.Context) error {
+		// Credentials may have changed while waiting for the account lock.
+		current, lookupErr := s.users.FindUserByUsername(ctx, username)
+		if lookupErr != nil || current == nil || current.ID != user.ID || current.PasswordHash != user.PasswordHash {
+			return fmt.Errorf("invalid credentials")
+		}
+		result, lookupErr = s.issuePair(ctx, &current.Account, 0)
+		return lookupErr
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	access, err := s.jwt.GenerateAccessToken(user.ID, user.Username)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate access token")
-	}
-
-	return &dto.SessionResult{
-		Auth:         s.newAuthResponse(&user.Account, access),
-		RefreshToken: refresh,
-	}, nil
+	return result, nil
 }
 
 func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*dto.SessionResult, error) {
@@ -112,23 +114,41 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*d
 		return nil, err
 	}
 
-	now := time.Now()
-	if session.RevokedAt.Valid && !s.isBenignReuse(ctx, session, now) {
-		// The token was already rotated away and the reuse is NOT a benign
-		// concurrent duplicate: it is older than the grace window or its
-		// replaced_by chain no longer resolves to a live session. That
-		// indicates theft: revoke all of the user's active sessions. The
-		// failure is logged loudly — a failed revocation must never be
-		// silently swallowed, and no new pair is issued either (a still-valid
-		// stolen token would otherwise keep rotating).
-		if rerr := s.sessions.RevokeAllUserSessions(ctx, session.UserID); rerr != nil {
-			s.logger.ErrorContext(ctx,
-				"auth: не удалось отозвать сессии при повторном использовании токена",
-				"user_id", session.UserID,
-				"error", rerr,
-			)
+	var result *dto.SessionResult
+	var reuseRejected bool
+	err = s.sessions.WithUserSessions(ctx, session.UserID, func(ctx context.Context) error {
+		var rotateErr error
+		result, rotateErr = s.refreshLocked(ctx, refreshToken)
+		if errors.Is(rotateErr, refreshReuseError{}) {
+			reuseRejected = true
+			return nil // Persist the revocation before rejecting the request.
 		}
-		return nil, fmt.Errorf("invalid refresh token")
+		return rotateErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	if reuseRejected {
+		return nil, refreshReuseError{}
+	}
+	return result, nil
+}
+
+func (s *AuthService) refreshLocked(ctx context.Context, refreshToken string) (*dto.SessionResult, error) {
+	session, err := s.findSession(ctx, refreshToken)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	if session.RevokedAt.Valid {
+		benign, reuseErr := s.isBenignReuse(ctx, session, now)
+		if reuseErr != nil {
+			return nil, reuseErr
+		}
+		if !benign {
+			return nil, s.rejectReuse(ctx, session.UserID)
+		}
 	}
 	// A revoked token within the grace window is a benign concurrent duplicate
 	// (a client retry racing its own successful refresh) and must not revoke
@@ -163,38 +183,37 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*d
 	return s.issuePair(ctx, user, predecessor)
 }
 
+// rejectReuse records the theft response; successful revocation must commit
+// even though the public refresh request is rejected.
+func (s *AuthService) rejectReuse(ctx context.Context, userID int64) error {
+	if err := s.sessions.RevokeAllUserSessions(ctx, userID); err != nil {
+		s.logger.ErrorContext(ctx, "auth: не удалось отозвать сессии при повторном использовании токена",
+			"user_id", userID, "error", err)
+		return fmt.Errorf("invalid refresh token")
+	}
+	return refreshReuseError{}
+}
+
 // isBenignReuse reports whether presenting an already-rotated token is a
 // benign concurrent duplicate: the token was rotated away within the grace
 // window AND its replaced_by chain still resolves to a live session (i.e. it
 // was replaced by a rotation, not merely revoked by logout or a revocation).
-func (s *AuthService) isBenignReuse(ctx context.Context, presented sqlc.FindSessionByHashRow, now time.Time) bool {
-	if presented.RevokedAt.Time.After(now) || now.Sub(presented.RevokedAt.Time) > reuseGraceWindow {
-		return false
-	}
-	_, resolved := s.resolveChainHead(ctx, presented)
-	return resolved
-}
-
-// resolveChainHead follows the replaced_by chain from a revoked session to the
-// family's current live session. It reports whether the chain resolves, i.e.
-// whether the presented token really was rotated away (as opposed to revoked
-// without a successor).
-func (s *AuthService) resolveChainHead(
+func (s *AuthService) isBenignReuse(
 	ctx context.Context,
 	presented sqlc.FindSessionByHashRow,
-) (sqlc.FindSessionByReplacedByRow, bool) {
-	cur := sqlc.FindSessionByReplacedByRow(presented)
-	for range refreshChainMaxHops {
-		next, err := s.sessions.FindSessionByReplacedBy(ctx, cur.ID)
-		if err != nil {
-			return sqlc.FindSessionByReplacedByRow{}, false
-		}
-		if !next.RevokedAt.Valid {
-			return next, true
-		}
-		cur = next
+	now time.Time,
+) (bool, error) {
+	if presented.RevokedAt.Time.After(now) || now.Sub(presented.RevokedAt.Time) > reuseGraceWindow {
+		return false, nil
 	}
-	return sqlc.FindSessionByReplacedByRow{}, false
+	next, err := s.sessions.FindSessionByReplacedBy(ctx, presented.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !next.RevokedAt.Valid && next.ExpiresAt.After(now), nil
 }
 
 // Logout revokes the session by refresh token (idempotently).
@@ -211,10 +230,9 @@ func (s *AuthService) Logout(ctx context.Context, refreshToken string) error {
 		// Unknown/already revoked token — logout is idempotent, this is not an error.
 		return nil
 	}
-	if err = s.sessions.RevokeSession(ctx, session.ID); err != nil {
-		return err
-	}
-	return nil
+	return s.sessions.WithUserSessions(ctx, session.UserID, func(ctx context.Context) error {
+		return s.sessions.RevokeSessionFamily(ctx, session.ID)
+	})
 }
 
 func (s *AuthService) findSession(ctx context.Context, refreshToken string) (sqlc.FindSessionByHashRow, error) {

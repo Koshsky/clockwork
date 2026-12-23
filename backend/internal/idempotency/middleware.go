@@ -167,9 +167,17 @@ func (m *Middleware) replayOrConflict(c *gin.Context, result *repository.StoredR
 		c.Abort()
 		return
 	}
+	// Protect historical receipts as well as newly stored acknowledgements.
+	body, err := credentialReceiptBody(c, result.Body)
+	if err != nil {
+		m.record(c, diagnostics.Legacy, diagnostics.Unknown, err)
+		response.InternalError(c, m.logger, "idempotency storage failure", err)
+		c.Abort()
+		return
+	}
 	// Replay with the same key: return the saved response.
 	m.record(c, diagnostics.Legacy, diagnostics.Replayed, nil)
-	replay(c, result.Status, result.Body)
+	replay(c, result.Status, body)
 	// Returning without c.Next() in gin does not stop the handler chain,
 	// so we abort it explicitly to avoid executing the operation again.
 	c.Abort()
@@ -243,11 +251,15 @@ func (m *Middleware) finalize(
 		// retry gets a 409 Conflict until the claim lease (repository
 		// claimLease, 2 min) expires and the key is reclaimed — re-executing an
 		// operation whose outcome is unknown could duplicate it.
-		if cerr := m.repo.Complete(ctx, key, userID, method, path, status, json.RawMessage(cw.body)); cerr != nil {
-			m.record(c, diagnostics.Legacy, diagnostics.Unknown, cerr)
-			m.logger.ErrorContext(ctx, "idempotency complete failed", "error", cerr, "key", key)
+		body, receiptErr := credentialReceiptBody(c, cw.body)
+		if receiptErr == nil {
+			receiptErr = m.repo.Complete(ctx, key, userID, method, path, status, body)
+		}
+		if receiptErr != nil {
+			m.record(c, diagnostics.Legacy, diagnostics.Unknown, receiptErr)
+			m.logger.ErrorContext(ctx, "idempotency complete failed", "error", receiptErr, "key", key)
 			cw.reset()
-			response.InternalError(c, m.logger, "idempotency storage failure", cerr)
+			response.InternalError(c, m.logger, "idempotency storage failure", receiptErr)
 			cw.flush()
 			return
 		}
@@ -260,6 +272,7 @@ func (m *Middleware) finalize(
 			return
 		}
 		*committed = true
+		database.RunAfterCommit(c.Request.Context())
 		m.record(c, diagnostics.Legacy, diagnostics.Accepted, nil)
 		// Deliver the 2xx only now: the response was written by the handler,
 		// but the client sees it only once the transaction is durable.

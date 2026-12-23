@@ -20,6 +20,7 @@ import (
 // PolicyRepository is shared by policy administration and snapshot loading.
 // It is exported so module composition can bind the existing SQL implementation.
 type PolicyRepository interface {
+	ReadPolicySnapshot(ctx context.Context, read func(context.Context) error) error
 	ListActivePresets(ctx context.Context) ([]sqlc.ListActivePresetsRow, error)
 	ListActiveRules(ctx context.Context) ([]sqlc.ListActivePresetRulesRow, error)
 	UpsertRule(

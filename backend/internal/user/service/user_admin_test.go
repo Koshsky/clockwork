@@ -101,9 +101,36 @@ func (r *stubRepo) UsernameExists(_ context.Context, username string) (bool, err
 	return false, nil
 }
 
-func (r *stubRepo) UpdateUser(_ context.Context, user sqlc.User) (*sqlc.User, error) {
-	cp := user
-	r.users[user.ID] = &cp
+func (r *stubRepo) UpdateUser(_ context.Context, patch sqlc.UpdateUserParams) (*sqlc.User, error) {
+	cp := *r.users[patch.UserID]
+	if patch.SetLastName {
+		cp.LastName = patch.LastName
+	}
+	if patch.SetFirstName {
+		cp.FirstName = patch.FirstName
+	}
+	if patch.SetMiddleName {
+		cp.MiddleName = patch.MiddleName
+	}
+	if patch.SetUsername {
+		cp.Username = patch.Username
+	}
+	if patch.SetPreset {
+		cp.Preset = patch.Preset
+	}
+	if patch.SetManagerID {
+		cp.ManagerID = patch.ManagerID
+	}
+	if patch.SetPosition {
+		cp.Position = patch.Position
+	}
+	if patch.SetHireDate {
+		cp.HireDate = patch.HireDate
+	}
+	if patch.SetTerminationDate {
+		cp.TerminationDate = patch.TerminationDate
+	}
+	r.users[patch.UserID] = &cp
 	return &cp, nil
 }
 

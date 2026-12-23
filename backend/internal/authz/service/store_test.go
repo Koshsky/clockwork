@@ -13,12 +13,14 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Koshsky/erp-backend/internal/authz/domain"
 	"github.com/Koshsky/erp-backend/internal/authz/engine"
 	"github.com/Koshsky/erp-backend/internal/authz/repository/sqlc"
 	"github.com/Koshsky/erp-backend/internal/authz/service"
 	"github.com/Koshsky/erp-backend/internal/config"
+	"github.com/Koshsky/erp-backend/internal/database"
 	"github.com/Koshsky/erp-backend/internal/diagnostics"
 	"github.com/Koshsky/erp-backend/internal/middleware/rbac"
 	"github.com/Koshsky/erp-backend/internal/tracing"
@@ -40,6 +42,13 @@ type snapshotRepository struct {
 	mu    sync.Mutex
 	load  policyLoad
 	calls int
+}
+
+func (r *snapshotRepository) ReadPolicySnapshot(ctx context.Context, read func(context.Context) error) error {
+	if _, ok := database.TxFrom(ctx); ok {
+		return errors.New("snapshot attempted inside a mutation transaction")
+	}
+	return read(ctx)
 }
 
 func (r *snapshotRepository) replace(load policyLoad) {
@@ -99,9 +108,9 @@ func preserveDefaultPolicies(t *testing.T) {
 	})
 }
 
-func newSnapshotStore(repo *snapshotRepository, interval time.Duration) (*service.PolicyStore, *rbac.Middleware) {
+func newSnapshotStore(repo *snapshotRepository) (*service.PolicyStore, *rbac.Middleware) {
 	mw := rbac.ProvideMiddleware(nil, tracing.New(nil), rbac.Data{}, nil)
-	store := service.NewPolicyStore(slog.New(slog.DiscardHandler), repo, mw, config.Duration(interval), nil)
+	store := service.NewPolicyStore(slog.New(slog.DiscardHandler), repo, mw, config.Duration(time.Hour), nil)
 	return store, mw
 }
 
@@ -156,7 +165,7 @@ func TestPolicyStoreRejectsPartialReloads(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &snapshotRepository{load: policyFixture("old", "project", "worker")}
-			store, mw := newSnapshotStore(repo, time.Hour)
+			store, mw := newSnapshotStore(repo)
 			if err := store.Reload(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -204,7 +213,7 @@ func TestPolicyStoreReloadReplacesRulesAndPrincipals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &snapshotRepository{load: policyFixture("old", "project", "worker")}
-			store, mw := newSnapshotStore(repo, time.Hour)
+			store, mw := newSnapshotStore(repo)
 			if err := store.Reload(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -341,7 +350,7 @@ func TestPolicyStoreTTLRecoversAfterStartupFailure(t *testing.T) {
 func TestPolicyStoreConcurrentReadersDuringReload(t *testing.T) {
 	preserveDefaultPolicies(t)
 	repo := &snapshotRepository{load: policyFixture("probe", "project", "worker")}
-	store, mw := newSnapshotStore(repo, time.Hour)
+	store, mw := newSnapshotStore(repo)
 	if err := store.Reload(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -417,5 +426,41 @@ func TestPolicyReloadOutcomesPreserveLastPublishedSnapshot(t *testing.T) {
 	}
 	if seen[string(diagnostics.Ready)] != 1 || seen[string(diagnostics.Failed)] != 1 {
 		t.Fatalf("reload outcomes wrong: %v", seen)
+	}
+}
+
+//nolint:paralleltest // Mutates the global policy snapshot.
+func TestPolicyStoreDefersPublicationUntilCommit(t *testing.T) {
+	preserveDefaultPolicies(t)
+	repo := &snapshotRepository{load: policyFixture("old", "project", "worker")}
+	store, mw := newSnapshotStore(repo)
+	if err := store.Reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate data changed in a request transaction. The old policy must
+	// remain available to concurrent readers until that transaction commits.
+	tx := &struct{ pgx.Tx }{}
+	ctx := database.WithTx(t.Context(), tx)
+	repo.replace(policyFixture("new", "task", "admin"))
+	if err := store.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertSnapshot(t, store, mw, "old", domain.UserContext{ID: 7, Preset: "worker"},
+		engine.ScopeAll, engine.ScopeNone)
+	if repo.calls != 0 {
+		t.Fatal("uncommitted rules were read")
+	}
+	// A rolled-back transaction is abandoned without running its callbacks.
+	rolledBack := database.WithTx(t.Context(), tx)
+	if err := store.Reload(rolledBack); err != nil {
+		t.Fatal(err)
+	}
+	database.RunAfterCommit(ctx)
+	assertSnapshot(t, store, mw, "new", domain.UserContext{ID: 7, Preset: "admin", Admin: true},
+		engine.ScopeNone, engine.ScopeAll)
+	calls := repo.calls
+	database.RunAfterCommit(ctx)
+	if repo.calls != calls {
+		t.Fatal("commit callback ran twice")
 	}
 }

@@ -738,46 +738,63 @@ func (q *Queries) OwnerChain(ctx context.Context, id int64) (int64, error) {
 const updateUser = `-- name: UpdateUser :one
 UPDATE users
 SET
-	last_name = $1,
-	first_name = $2,
-	middle_name = $3,
-	username = $4,
-	preset = $5,
-	password_hash = $6,
-	manager_id = $7,
-	position = $8,
-	hire_date = $9,
-	termination_date = $10,
+	last_name = CASE WHEN $1::boolean THEN $2::text ELSE last_name END,
+	first_name = CASE WHEN $3::boolean THEN $4::text ELSE first_name END,
+	middle_name = CASE WHEN $5::boolean THEN $6::text ELSE middle_name END,
+	username = CASE WHEN $7::boolean THEN $8::text ELSE username END,
+	preset = CASE WHEN $9::boolean THEN $10::text ELSE preset END,
+	manager_id = CASE WHEN $11::boolean THEN $12::bigint ELSE manager_id END,
+	position = CASE WHEN $13::boolean THEN $14::text ELSE position END,
+	hire_date = CASE WHEN $15::boolean THEN $16::date ELSE hire_date END,
+	termination_date = CASE WHEN $17::boolean THEN $18::date ELSE termination_date END,
 	updated_at = NOW()
-WHERE id = $11
+WHERE id = $19
 RETURNING id, last_name, first_name, middle_name, preset, username, password_hash, manager_id, position, hire_date, termination_date, created_at, updated_at
 `
 
 type UpdateUserParams struct {
-	LastName        string         `json:"last_name"`
-	FirstName       string         `json:"first_name"`
-	MiddleName      sql.NullString `json:"middle_name"`
-	Username        string         `json:"username"`
-	Preset          sql.NullString `json:"preset"`
-	PasswordHash    string         `json:"password_hash"`
-	ManagerID       pgtype.Int8    `json:"manager_id"`
-	Position        string         `json:"position"`
-	HireDate        pgtype.Date    `json:"hire_date"`
-	TerminationDate pgtype.Date    `json:"termination_date"`
-	UserID          int64          `json:"user_id"`
+	SetLastName        bool           `json:"set_last_name"`
+	LastName           string         `json:"last_name"`
+	SetFirstName       bool           `json:"set_first_name"`
+	FirstName          string         `json:"first_name"`
+	SetMiddleName      bool           `json:"set_middle_name"`
+	MiddleName         sql.NullString `json:"middle_name"`
+	SetUsername        bool           `json:"set_username"`
+	Username           string         `json:"username"`
+	SetPreset          bool           `json:"set_preset"`
+	Preset             sql.NullString `json:"preset"`
+	SetManagerID       bool           `json:"set_manager_id"`
+	ManagerID          pgtype.Int8    `json:"manager_id"`
+	SetPosition        bool           `json:"set_position"`
+	Position           string         `json:"position"`
+	SetHireDate        bool           `json:"set_hire_date"`
+	HireDate           pgtype.Date    `json:"hire_date"`
+	SetTerminationDate bool           `json:"set_termination_date"`
+	TerminationDate    pgtype.Date    `json:"termination_date"`
+	UserID             int64          `json:"user_id"`
 }
 
+// Presence flags distinguish a supplied nullable value from an omitted field.
+// Password changes use UpdateUserPassword exclusively.
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateUser,
+		arg.SetLastName,
 		arg.LastName,
+		arg.SetFirstName,
 		arg.FirstName,
+		arg.SetMiddleName,
 		arg.MiddleName,
+		arg.SetUsername,
 		arg.Username,
+		arg.SetPreset,
 		arg.Preset,
-		arg.PasswordHash,
+		arg.SetManagerID,
 		arg.ManagerID,
+		arg.SetPosition,
 		arg.Position,
+		arg.SetHireDate,
 		arg.HireDate,
+		arg.SetTerminationDate,
 		arg.TerminationDate,
 		arg.UserID,
 	)

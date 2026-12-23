@@ -441,7 +441,7 @@ func (s *UserService) UpdateUser(
 		return nil, err
 	}
 
-	updated, err := s.repository.UpdateUser(ctx, *user)
+	updated, err := s.repository.UpdateUser(ctx, s.mapper.UpdateParams(user, req))
 	if err != nil {
 		return nil, err
 	}
@@ -541,7 +541,9 @@ func (s *UserService) UpdateManager(
 	if err = s.validator.ValidateUser(user); err != nil {
 		return nil, err
 	}
-	updated, err := s.repository.UpdateUser(ctx, *user)
+	updated, err := s.repository.UpdateUser(ctx, sqlc.UpdateUserParams{
+		UserID: id, SetManagerID: true, ManagerID: user.ManagerID,
+	})
 	if err != nil {
 		return nil, err
 	}

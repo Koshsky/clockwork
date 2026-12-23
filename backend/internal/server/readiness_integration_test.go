@@ -29,8 +29,8 @@ func TestReadinessPostgres(t *testing.T) {
 		rows  string
 		ready bool
 	}{
-		{"", false}, {"(14,false)", false}, {"(16,false)", false}, {"(15,true)", false},
-		{"(15,false),(15,false)", false}, {"(15,false)", true},
+		{"", false}, {"(15,false)", false}, {"(17,false)", false}, {"(16,true)", false},
+		{"(16,false),(16,false)", false}, {"(16,false)", true},
 	} {
 		if _, err = pool.Exec(t.Context(), "TRUNCATE schema_migrations"); err != nil {
 			t.Fatal("fixture reset failed")

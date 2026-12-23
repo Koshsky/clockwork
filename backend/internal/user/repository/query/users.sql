@@ -80,18 +80,19 @@ VALUES (@last_name, @first_name, @middle_name, @username, @preset, @password_has
 RETURNING *;
 
 -- name: UpdateUser :one
+-- Presence flags distinguish a supplied nullable value from an omitted field.
+-- Password changes use UpdateUserPassword exclusively.
 UPDATE users
 SET
-	last_name = @last_name,
-	first_name = @first_name,
-	middle_name = @middle_name,
-	username = @username,
-	preset = @preset,
-	password_hash = @password_hash,
-	manager_id = @manager_id,
-	position = @position,
-	hire_date = @hire_date,
-	termination_date = @termination_date,
+	last_name = CASE WHEN @set_last_name::boolean THEN @last_name::text ELSE last_name END,
+	first_name = CASE WHEN @set_first_name::boolean THEN @first_name::text ELSE first_name END,
+	middle_name = CASE WHEN @set_middle_name::boolean THEN sqlc.narg('middle_name')::text ELSE middle_name END,
+	username = CASE WHEN @set_username::boolean THEN @username::text ELSE username END,
+	preset = CASE WHEN @set_preset::boolean THEN sqlc.narg('preset')::text ELSE preset END,
+	manager_id = CASE WHEN @set_manager_id::boolean THEN sqlc.narg('manager_id')::bigint ELSE manager_id END,
+	position = CASE WHEN @set_position::boolean THEN @position::text ELSE position END,
+	hire_date = CASE WHEN @set_hire_date::boolean THEN sqlc.narg('hire_date')::date ELSE hire_date END,
+	termination_date = CASE WHEN @set_termination_date::boolean THEN sqlc.narg('termination_date')::date ELSE termination_date END,
 	updated_at = NOW()
 WHERE id = @user_id
 RETURNING *;

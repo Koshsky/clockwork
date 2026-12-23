@@ -171,20 +171,8 @@ func (r *UserRepository) ListUserManagers(ctx context.Context, userIDs []int64) 
 	return r.q(ctx).ListUsersByIDs(ctx, userIDs)
 }
 
-func (r *UserRepository) UpdateUser(ctx context.Context, user sqlc.User) (*sqlc.User, error) {
-	row, err := r.q(ctx).UpdateUser(ctx, sqlc.UpdateUserParams{
-		UserID:          user.ID,
-		LastName:        user.LastName,
-		FirstName:       user.FirstName,
-		MiddleName:      user.MiddleName,
-		Username:        user.Username,
-		Preset:          user.Preset,
-		PasswordHash:    user.PasswordHash,
-		ManagerID:       user.ManagerID,
-		Position:        user.Position,
-		HireDate:        user.HireDate,
-		TerminationDate: user.TerminationDate,
-	})
+func (r *UserRepository) UpdateUser(ctx context.Context, patch sqlc.UpdateUserParams) (*sqlc.User, error) {
+	row, err := r.q(ctx).UpdateUser(ctx, patch)
 	if err != nil {
 		return nil, mapUserErr(err)
 	}
