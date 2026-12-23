@@ -8,19 +8,30 @@ The web app and the desktop wrapper are versioned together.
 
 ## [Unreleased]
 
-## [2.4.2] - 2026-12-23
-
-Planned release block: 2026-12-21.
+## [2.4.3] - 2026-12-21
 
 ### Fixed
 
-- Task dependency changes and resource-member transfers use atomic backend operations with local previews.
-- Employee profile saves correctly handle manager errors and explicit clearing of employment dates.
-- Pending web confirmations remain associated with their originating editor; paginated directories discard stale rows and include users beyond the initial 500 records.
-- Resource absence details follow the visible range, distinguish unavailable results and bound concurrent requests.
-- Desktop timesheet cache updates respect date windows; paginated projections account for filters, and background synchronization refreshes active requests.
-- Electron bounds response sizes during streaming and updates its runtime and packaging dependencies.
-- Updated web runtime dependencies to address published vulnerabilities and corrected the resource recalculation browser test.
+- Cascading task date and dependency changes are atomic with local previews.
+- Resource-member transfers use a single atomic operation.
+- Employee profile saves handle manager errors and explicit clearing of employment dates.
+- Absence details follow the visible range, distinguish unavailable results and bound concurrent requests.
+- Offline timesheet cache updates respect date windows and list projections account for filters.
+- Background synchronization refreshes active requests.
+
+## [2.4.2] - 2026-12-14
+
+### Security
+
+- Updated Vue, Electron and packaging dependencies.
+- Electron bounds response sizes during streaming.
+
+### Fixed
+
+- Web command confirmations stay associated with their originating editor.
+- Paginated directories discard stale rows and include more than 500 users.
+- Concurrent page loads preserve current results.
+- Corrected the resource recalculation browser test.
 
 ## [2.4.1] - 2026-12-09
 
