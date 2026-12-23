@@ -225,7 +225,7 @@ func (h *ResourceHandler) ListMembers(c *gin.Context) {
 //
 //	@Tags			TimesheetResources
 //	@Summary		Add resource member
-//	@Description	Attach a user to a resource (vp — only own subordinates)
+//	@Description	Attach a user to a resource (vp — only own subordinates), or atomically move from the expected from_resource_id
 //	@Security		ApiKeyAuth
 //	@Accept			json
 //	@Produce		json
@@ -255,7 +255,12 @@ func (h *ResourceHandler) AddMember(c *gin.Context) {
 		return
 	}
 
-	if err = h.service.AddMember(c.Request.Context(), id, body.UserID, user.ID, user.Admin); err != nil {
+	if body.FromResourceID != nil {
+		err = h.service.TransferMember(c.Request.Context(), id, *body.FromResourceID, body.UserID, user)
+	} else {
+		err = h.service.AddMember(c.Request.Context(), id, body.UserID, user.ID, user.Admin)
+	}
+	if err != nil {
 		response.Error(c, h.logger, err)
 		return
 	}

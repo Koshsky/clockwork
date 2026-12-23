@@ -147,6 +147,19 @@ func (s *Service) FindTask(ctx context.Context, id int64) (*dto.TaskResponse, er
 }
 
 func (s *Service) UpdateTask(ctx context.Context, id int64, req dto.UpdateTaskRequest) (*dto.TaskResponse, error) {
+	var result *dto.TaskResponse
+	err := s.repository.WithPlanningWrite(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = s.updateTask(ctx, id, req)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Service) updateTask(ctx context.Context, id int64, req dto.UpdateTaskRequest) (*dto.TaskResponse, error) {
 	ctx, end := s.tracer.Start(ctx, "task.UpdateTask")
 	defer end(nil)
 
@@ -222,6 +235,17 @@ func (s *Service) checkUpdatedTaskDates(
 ) error {
 	if s.deps == nil || (req.StartDate == nil && req.EndDate == nil) {
 		return nil
+	}
+	if req.Cascade {
+		cascade, ok := s.deps.(interface {
+			CascadeTaskDates(context.Context, int64, date.Date, date.Date) (date.Date, date.Date, error)
+		})
+		if !ok {
+			return errors.BadRequest("dependency cascade unavailable")
+		}
+		var err error
+		task.StartDate, task.EndDate, err = cascade.CascadeTaskDates(ctx, id, task.StartDate, task.EndDate)
+		return err
 	}
 	return s.deps.CheckTaskDates(ctx, id, task.Title, task.StartDate, task.EndDate)
 }

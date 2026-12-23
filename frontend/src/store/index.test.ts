@@ -11,9 +11,8 @@
  * semantics to hold). What is asserted is the observable contract of the fix:
  *  - dedup by id — one row per id;
  *  - fresh page wins for a repeated id (a later fetch of the same row);
- *  - already-loaded extra pages are preserved (a background pull of page 0
- *    must not truncate pages loaded via "load more");
- *  - the ORDER of existing entries is stable (current precedes fresh-only);
+ *  - already-loaded extra pages are re-fetched, and obsolete rows are removed;
+ *  - the server ordering and offset are authoritative;
  *  - the ARRAY IDENTITY is preserved when the merged roster equals the current
  *    one (sameResources/sameEmployees), so dependents do not re-render;
  *  - a successful empty collection clears stale rows;
@@ -131,7 +130,7 @@ afterEach(() => {
 })
 
 describe('mergeResourceLists / sameResources (via refreshResources)', () => {
-  it('dedups by id, fresh page wins, existing order preserved, fresh-only appended last', async () => {
+  it('replaces inaccessible old resource rows with the authoritative prefix', async () => {
     appStore.resources = [
       { id: 1, code: 'R1', title: 'старое' },
       { id: 2, code: 'R2', title: 'Второй' },
@@ -148,7 +147,7 @@ describe('mergeResourceLists / sameResources (via refreshResources)', () => {
     await appStore.refreshResources()
 
     const ids = appStore.resources.map((r) => r.id)
-    expect(ids).toEqual([1, 2, 3])
+    expect(ids).toEqual([1, 3])
     expect(appStore.resources[0]?.title).toBe('новое')
     expect(appStore.resourcesTotal).toBe(3)
   })
@@ -161,7 +160,7 @@ describe('mergeResourceLists / sameResources (via refreshResources)', () => {
       { id: 3, code: 'R3', title: 'Три' },
     ]
     // A background pull of page 0 alone must NOT drop ids 2/3.
-    pageResources([{ id: 1, code: 'R1', title: 'Один (свежий)' }], 3)
+    api.resourcesGet.mockResolvedValueOnce({ data: { data: { items: [{ id: 1, code: 'R1', title: 'Один (свежий)' }], total: 3 } } }).mockResolvedValueOnce({ data: { data: { items: [{ id: 2, code: 'R2', title: 'Два' }, { id: 3, code: 'R3', title: 'Три' }], total: 3 } } })
 
     await appStore.refreshResources()
 
@@ -252,7 +251,7 @@ describe('mergeResourceLists / sameResources (via refreshResources)', () => {
 
     await appStore.refreshResources()
 
-    expect(appStore.resources.map((r) => r.id)).toEqual([1, 2])
+    expect(appStore.resources.map((r) => r.id)).toEqual([2])
   })
 })
 
@@ -470,7 +469,7 @@ describe('resource pagination snapshots', () => {
 })
 
 describe('mergeEmployeeLists / sameEmployees (via refreshEmployees)', () => {
-  it('dedups the roster by id, fresh wins, extras preserved, order stable', async () => {
+  it('replaces employees removed from the current scope', async () => {
     tsStore.employees = [
       { id: 1, name: 'Анна', position: 'Инженер', manager_id: undefined, preset: 'worker' },
       { id: 2, name: 'Борис', position: 'Директор', manager_id: undefined, preset: 'admin' },
@@ -494,9 +493,9 @@ describe('mergeEmployeeLists / sameEmployees (via refreshEmployees)', () => {
     await tsStore.refreshEmployees()
 
     const ids = tsStore.employees.map((e) => e.id)
-    expect(ids).toEqual([1, 2, 3])
+    expect(ids).toEqual([2, 3])
     // The fresh page overwrote id 2 (hire_date came from the fresh page).
-    expect(tsStore.employees[1]?.hire_date).toBe('2020-01-01')
+    expect(tsStore.employees[0]?.hire_date).toBe('2020-01-01')
     expect(tsStore.employeesTotal).toBe(3)
   })
 
@@ -515,7 +514,7 @@ describe('mergeEmployeeLists / sameEmployees (via refreshEmployees)', () => {
       { id: 1, name: 'Анна', position: 'Инженер', manager_id: undefined, preset: 'worker' },
       { id: 2, name: 'Борис', position: 'Директор', manager_id: undefined, preset: 'admin' },
     ]
-    pageEmployees([{ id: 1, name: 'Анна', position: 'Инженер', manager_id: undefined, preset: 'worker' }], 2)
+    api.userGet.mockResolvedValueOnce({ data: { data: { items: [{ id: 1, name: 'Анна', position: 'Инженер', preset: 'worker' }], total: 2 } } }).mockResolvedValueOnce({ data: { data: { items: [{ id: 2, name: 'Борис', position: 'Директор', preset: 'admin' }], total: 2 } } })
 
     await tsStore.refreshEmployees()
 

@@ -183,3 +183,7 @@ func TestDependencyHTTPTaskAccessAndEndpointBinding(t *testing.T) {
 		})
 	}
 }
+
+func (r *dependencyAccessRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}

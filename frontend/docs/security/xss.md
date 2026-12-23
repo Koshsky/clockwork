@@ -50,11 +50,12 @@ its own token. A distinct reader opens the actual resource table (including
 owner names), all three Gantt pages and task discussions. The strings are checked
 against persisted API responses, without seeding client stores with fake data.
 
-API access is then disconnected and the document reloaded. Planning, permissions,
-resource and comment data must render from the reader's IndexedDB cache. Both
-calendar units export valid PDFs; PDF dictionaries are checked for executable
-JavaScript and automatic actions. The browser's app-shell assets remain available
-from the local test server, matching the existing offline API contract.
+In Electron, API access is then disconnected and the document reloaded.
+Planning, permissions, resource and comment data must render from the reader's
+native SQLite snapshots. The web scenario denies access to legacy IndexedDB
+throughout. Both calendar units export valid PDFs; PDF dictionaries are checked
+for executable JavaScript and automatic actions. Application-shell assets remain
+available from the local test server.
 
 Hints and custom SVGs are deployment files, not ordinary-user API fields. Tests
 keep that distinction: the real navigation asset resolver receives the hostile

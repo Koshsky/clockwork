@@ -205,7 +205,10 @@ export function captureDesktopPreconditions(request: DesktopBaselineRequest, sou
     if (body.process_id != null && (!found.length || found[0]!.processId !== identifier(body.process_id))) aggregateRows(result, rows, 'process', body.process_id, 'tasks')
     if (!found.length && body.process_id == null) required()
   } else if (route.includes('/assignment')) captureAssignment(result, rows, request, body)
-  else if (route.includes('/resources/')) aggregateRows(result, rows, 'resource', id)
+  else if (route.includes('/resources/')) {
+    aggregateRows(result, rows, 'resource', id)
+    if (body.from_resource_id != null) aggregateRows(result, rows, 'resource', body.from_resource_id)
+  }
   return result
 }
 

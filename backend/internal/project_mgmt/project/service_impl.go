@@ -106,6 +106,23 @@ func (s *Service) UpdateProject(
 	id int64,
 	req dto.UpdateProjectRequest,
 ) (*dto.ProjectResponse, error) {
+	var result *dto.ProjectResponse
+	err := s.repository.WithPlanningWrite(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = s.updateProject(ctx, id, req)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (s *Service) updateProject(
+	ctx context.Context,
+	id int64,
+	req dto.UpdateProjectRequest,
+) (*dto.ProjectResponse, error) {
 	ctx, end := s.tracer.Start(ctx, "project.UpdateProject")
 	defer end(nil)
 

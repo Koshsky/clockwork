@@ -16,6 +16,7 @@ const props = withDefaults(
     showText?: boolean
     /** Resource employees absent on the cell's days (for the tooltip) */
     absentees?: DtoResourceAbsenceResponse[]
+    absencesUnavailable?: boolean
   }>(),
   {
     available: null,
@@ -37,7 +38,7 @@ const displayText = computed(() =>
   <TooltipCell class="uc" :multiline="true" :context-key="contextKey">
     <div class="uc-inner" :class="[state, { 'uc--compact': !showText }]"><span v-if="showText">{{ displayText }}</span></div>
     <template #popup>
-      <UsageTooltip :used="used" :available="available" :absentees="absentees" />
+      <UsageTooltip :used="used" :available="available" :absentees="absentees" :absences-unavailable="absencesUnavailable" />
     </template>
   </TooltipCell>
 </template>

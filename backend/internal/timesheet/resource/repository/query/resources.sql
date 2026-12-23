@@ -98,7 +98,14 @@ ORDER BY u.id ASC;
 -- name: AddMember :exec
 INSERT INTO resource_members (resource_id, user_id)
 VALUES (@resource_id::bigint, @user_id::bigint)
-ON CONFLICT DO NOTHING;
+ON CONFLICT (resource_id, user_id) DO NOTHING;
+
+-- name: MoveMember :execrows
+UPDATE resource_members SET resource_id = @target_resource_id::bigint
+WHERE user_id = @user_id::bigint AND resource_id = @from_resource_id::bigint;
+
+-- name: FindMemberResource :one
+SELECT resource_id FROM resource_members WHERE user_id = @user_id::bigint;
 
 -- name: RemoveMember :exec
 DELETE FROM resource_members
@@ -115,12 +122,13 @@ WHERE id = @user_id::bigint;
 SELECT u.id AS user_id,
        CONCAT_WS(' ', NULLIF(u.last_name, ''), NULLIF(u.first_name, ''), NULLIF(u.middle_name, '')) AS user_name,
        s.id AS state_id, s.code AS state_code, s.name AS state_name,
-       es.start_date, es.end_date
+       GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date))::date AS start_date,
+       LEAST(es.end_date, COALESCE(u.termination_date, es.end_date))::date AS end_date
 FROM user_states es
 JOIN resource_members rm ON rm.user_id = es.user_id AND rm.resource_id = @resource_id::bigint
 JOIN users u ON u.id = es.user_id
 JOIN states s ON s.id = es.state_id
 WHERE s.is_available = FALSE
-  AND es.end_date >= @start_date::date
-  AND es.start_date <= @end_date::date
+  AND GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date), @start_date::date)
+      <= LEAST(es.end_date, COALESCE(u.termination_date, es.end_date), @end_date::date)
 ORDER BY es.start_date ASC, u.last_name ASC;

@@ -6,10 +6,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	access "github.com/Koshsky/erp-backend/internal/authz/domain"
+
 	"github.com/Koshsky/erp-backend/internal/middleware/rbac"
 	taskdependency "github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency"
 	"github.com/Koshsky/erp-backend/internal/project_mgmt/task_dependency/dto"
 	"github.com/Koshsky/erp-backend/internal/response"
+	"github.com/Koshsky/erp-backend/internal/userctx"
 	"github.com/Koshsky/erp-backend/pkg/errors"
 )
 
@@ -86,7 +89,16 @@ func (h *TaskDependencyHandler) CreateDependency(c *gin.Context) {
 		return
 	}
 
-	created, err := h.service.CreateDependency(c.Request.Context(), taskID, body)
+	requestCtx := c.Request.Context()
+	if body.Cascade {
+		actor, accessErr := userctx.GetUser(c)
+		if accessErr != nil {
+			response.Unauthorized(c, errors.CodeUnauthorized, "authentication required")
+			return
+		}
+		requestCtx = access.WithActor(requestCtx, actor)
+	}
+	created, err := h.service.CreateDependency(requestCtx, taskID, body)
 	if err != nil {
 		response.Error(c, h.logger, err)
 		return
@@ -127,7 +139,16 @@ func (h *TaskDependencyHandler) UpdateDependency(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.service.UpdateDependencyType(c.Request.Context(), taskID, depID, body)
+	requestCtx := c.Request.Context()
+	if body.Cascade {
+		actor, accessErr := userctx.GetUser(c)
+		if accessErr != nil {
+			response.Unauthorized(c, errors.CodeUnauthorized, "authentication required")
+			return
+		}
+		requestCtx = access.WithActor(requestCtx, actor)
+	}
+	updated, err := h.service.UpdateDependencyType(requestCtx, taskID, depID, body)
 	if err != nil {
 		response.Error(c, h.logger, err)
 		return

@@ -30,6 +30,7 @@ type ResourceService interface {
 	) (*dto.ResourceResponse, error)
 	ListMembers(ctx context.Context, resourceID int64) ([]dto.ResourceMemberResponse, error)
 	AddMember(ctx context.Context, resourceID, userID, actorID int64, actorAdmin bool) error
+	TransferMember(ctx context.Context, resourceID, fromID, userID int64, actor access.UserContext) error
 	RemoveMember(ctx context.Context, resourceID, userID int64) error
 	ListAbsence(
 		ctx context.Context,

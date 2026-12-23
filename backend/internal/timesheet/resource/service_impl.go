@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	access "github.com/Koshsky/erp-backend/internal/authz/domain"
+	"github.com/Koshsky/erp-backend/internal/authz/engine"
 
 	"github.com/Koshsky/erp-backend/internal/timesheet/resource/dto"
 	tracingpkg "github.com/Koshsky/erp-backend/internal/tracing"
@@ -201,6 +202,13 @@ func (s *Service) AddMember(
 		return err
 	}
 
+	if err := s.checkMemberActor(ctx, userID, actorID, actorAdmin); err != nil {
+		return err
+	}
+	return s.repository.AddMember(ctx, resourceID, userID)
+}
+
+func (s *Service) checkMemberActor(ctx context.Context, userID, actorID int64, actorAdmin bool) error {
 	if !actorAdmin && userID != actorID {
 		managerID, err := s.repository.FindUserManager(ctx, userID)
 		if err != nil {
@@ -211,7 +219,45 @@ func (s *Service) AddMember(
 		}
 	}
 
-	return s.repository.AddMember(ctx, resourceID, userID)
+	return nil
+}
+
+// TransferMember authorizes both resources in the same transaction that changes membership.
+func (s *Service) TransferMember(
+	ctx context.Context,
+	resourceID, fromID, userID int64,
+	actor access.UserContext,
+) error {
+	if resourceID <= 0 || fromID <= 0 || userID <= 0 || resourceID == fromID {
+		return errors.BadRequest("invalid resource transfer")
+	}
+	return s.repository.WithPlanningWrite(ctx, func(ctx context.Context) error {
+		for _, id := range []int64{fromID, resourceID} {
+			row, err := s.repository.FindResource(ctx, id)
+			if err != nil {
+				return err
+			}
+			if row == nil {
+				return errors.ErrResourceNotFound
+			}
+			if !engine.EnforceTarget(
+				actor,
+				engine.Target{
+					Res:    access.ResourceResource,
+					Act:    engine.ActionUpdate,
+					Owners: access.Owners{Owner: row.OwnerID},
+					ID:     id,
+					Ctx:    ctx,
+				},
+			) {
+				return errors.ErrForbidden
+			}
+		}
+		if err := s.checkMemberActor(ctx, userID, actor.ID, actor.Admin); err != nil {
+			return err
+		}
+		return s.repository.MoveMember(ctx, resourceID, fromID, userID)
+	})
 }
 
 // RemoveMember detaches a user from a resource.

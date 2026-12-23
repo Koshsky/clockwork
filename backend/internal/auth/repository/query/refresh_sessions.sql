@@ -43,18 +43,11 @@ WHERE id = @id::bigint
   AND revoked_at IS NULL;
 
 -- name: RevokeSessionFamily :exec
--- Logout also revokes replacements created before its account lock was acquired.
-WITH RECURSIVE ancestors AS (
-    SELECT id, replaced_by FROM refresh_sessions WHERE id = @id::bigint
-    UNION
-    SELECT s.id, s.replaced_by FROM refresh_sessions s JOIN ancestors a ON s.id = a.replaced_by
-), descendants AS (
-    SELECT id FROM ancestors
-    UNION
-    SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
-)
-UPDATE refresh_sessions SET revoked_at = NOW()
-WHERE id IN (SELECT id FROM descendants) AND revoked_at IS NULL;
+-- Family identity survives removal of expired predecessors by the background sweep.
+UPDATE refresh_sessions s SET revoked_at = NOW()
+WHERE (s.user_id, s.family_id) = (
+    SELECT seed.user_id, seed.family_id FROM refresh_sessions seed WHERE seed.id = @id::bigint
+) AND s.revoked_at IS NULL;
 
 -- name: RevokeAllUserSessions :exec
 UPDATE refresh_sessions

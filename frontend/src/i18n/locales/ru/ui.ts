@@ -50,5 +50,6 @@ export default {
     critical: 'Критично',
     weekend: 'Выходной',
     absencesTitle: 'Отсутствуют:',
+    absencesUnavailable: 'Данные об отсутствиях недоступны',
   },
 } as const

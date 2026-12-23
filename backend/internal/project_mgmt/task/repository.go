@@ -8,6 +8,7 @@ import (
 )
 
 type Repository interface {
+	WithPlanningWrite(ctx context.Context, write func(context.Context) error) error
 	CreateTask(ctx context.Context, task sqlc.Task) (*sqlc.Task, error)
 	FindTask(ctx context.Context, id int64) (*sqlc.Task, error)
 	UpdateTask(ctx context.Context, task sqlc.Task) (*sqlc.Task, error)

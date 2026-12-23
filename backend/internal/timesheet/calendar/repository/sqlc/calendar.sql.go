@@ -127,13 +127,15 @@ func (q *Queries) ListResources(ctx context.Context, arg ListResourcesParams) ([
 }
 
 const listUnavailableRanges = `-- name: ListUnavailableRanges :many
-SELECT rm.resource_id, es.start_date, es.end_date
+SELECT rm.resource_id, GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date))::date AS start_date,
+       LEAST(es.end_date, COALESCE(u.termination_date, es.end_date))::date AS end_date
 FROM user_states es
 JOIN resource_members rm ON rm.user_id = es.user_id
+JOIN users u ON u.id = es.user_id
 JOIN states s ON s.id = es.state_id
 WHERE s.is_available = FALSE
-    AND es.end_date >= $1::date
-    AND es.start_date <= $2::date
+    AND GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date), $1::date)
+        <= LEAST(es.end_date, COALESCE(u.termination_date, es.end_date), $2::date)
 ORDER BY rm.resource_id ASC, es.start_date ASC
 `
 

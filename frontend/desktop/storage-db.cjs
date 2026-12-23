@@ -191,13 +191,14 @@ async function openStorage(directory, { readOnly = false, onCommit = () => {}, c
     },
     commitLocal: (scope, input) => commitIntent(scope, input),
     commitHttp(scope, { operationId, input, dependencies = [], changes = [] }) {
-      requireValue(Array.isArray(changes) && changes.length <= 128)
+      requireValue(Array.isArray(changes))
       return commitIntent(scope, { operationId, operation: 'http.mutation', input, idempotencyKey: operationId, dependencies, changes: [] }, { changes })
     },
-    queue(scope, { limit = 100, after = 0 } = {}) {
+    queue(scope, { limit = 100, after = 0, operationId } = {}) {
       requireValue(Number.isSafeInteger(limit) && limit > 0 && limit <= 200 && Number.isSafeInteger(after) && after >= 0)
       const id = scopeId(scope)
-      return db.prepare("SELECT * FROM commands WHERE scope_id=? AND status!='confirmed' AND sequence>? ORDER BY sequence LIMIT ?").all(id, after, limit).map(row => ({
+      const rows = operationId == null ? db.prepare("SELECT * FROM commands WHERE scope_id=? AND status!='confirmed' AND sequence>? ORDER BY sequence LIMIT ?").all(id, after, limit) : (requireValue(identifier(operationId)), db.prepare("SELECT * FROM commands WHERE scope_id=? AND status!='confirmed' AND operation_id=?").all(id, operationId))
+      return rows.map(row => ({
         sequence: row.sequence, operationId: row.operation_id, operation: row.operation, input: JSON.parse(row.input), idempotencyKey: row.idempotency_key, status: row.status, attempts: row.attempts,
         dependencies: db.prepare('SELECT depends_on FROM dependencies WHERE scope_id=? AND operation_id=? ORDER BY depends_on').all(id, row.operation_id).map(item => item.depends_on),
         http: (() => { const meta = statement('SELECT temp_id,wire,retry_at,error,discarded FROM command_http WHERE scope_id=? AND operation_id=?', id, row.operation_id); return meta ? { tempId: meta.temp_id, wire: meta.wire ? JSON.parse(meta.wire) : null, retryAt: meta.retry_at, error: meta.error ? JSON.parse(meta.error) : null, discarded: Boolean(meta.discarded), createdAt: row.created_at } : undefined })(),
@@ -232,7 +233,7 @@ async function openStorage(directory, { readOnly = false, onCommit = () => {}, c
           db.prepare('INSERT INTO idmap VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING').run(id, mapping.entity, mapping.temporaryId, mapping.realId, input.operationId)
         }
         applyChanges(id, changes)
-        requireValue(Array.isArray(input.cacheChanges ?? []) && (input.cacheChanges ?? []).length <= 128)
+        requireValue(Array.isArray(input.cacheChanges ?? []))
         for (const change of input.cacheChanges ?? []) cacheChange(id, change)
         db.prepare('UPDATE command_http SET error=? WHERE scope_id=? AND operation_id=?').run(input.status === 'confirmed' ? null : safeJSON({ code: input.result?.data?.error?.code || input.status, message: input.result?.data?.error?.message || input.status }), id, input.operationId)
         db.prepare('UPDATE commands SET status=?,updated_at=? WHERE scope_id=? AND operation_id=?').run(input.status, Date.now(), id, input.operationId)
@@ -256,7 +257,7 @@ async function openStorage(directory, { readOnly = false, onCommit = () => {}, c
     },
     cacheKeys(scope) { return db.prepare('SELECT key FROM http_cache WHERE scope_id=? ORDER BY key').all(scopeId(scope)).map(row => row.key) },
     cacheCommit(scope, { changes }) {
-      writable(); requireValue(Array.isArray(changes) && changes.length <= 128)
+      writable(); requireValue(Array.isArray(changes))
       return transaction(() => { const id = scopeId(scope, true); for (const change of changes) cacheChange(id, change); return null }, 'http-cache')
     },
     freezeHttp(scope, { operationId, wire }) {
@@ -286,7 +287,7 @@ async function openStorage(directory, { readOnly = false, onCommit = () => {}, c
       }, 'http-retry')
     },
     discardHttp(scope, { operationIds, changes = [] }) {
-      writable(); requireValue(Array.isArray(operationIds) && operationIds.length <= 200 && operationIds.every(identifier) && Array.isArray(changes) && changes.length <= 128)
+      writable(); requireValue(Array.isArray(operationIds) && operationIds.length <= 200 && operationIds.every(identifier) && Array.isArray(changes))
       return transaction(() => {
         const id = scopeId(scope)
         for (const operationId of operationIds) {

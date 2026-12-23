@@ -229,7 +229,7 @@ func (m *Middleware) revisionObjectKeys(c *gin.Context, kind string, value map[s
 
 func (m *Middleware) revisionBodyKeys(c *gin.Context, kind string, id int64, values map[string]any) ([]string, error) {
 	keys := []string{}
-	for field, parent := range map[string]string{"project_id": revisionProject, "process_id": revisionProcess, "resource_id": revisionResource} {
+	for field, parent := range map[string]string{"project_id": revisionProject, "process_id": revisionProcess, "resource_id": revisionResource, "from_resource_id": revisionResource} {
 		parentID := revisionID(values[field])
 		if kind == revisionProcess && id > 0 && field == "project_id" {
 			current, findErr := m.revisions.RevisionParents(c.Request.Context(), "process_parent", id)
@@ -243,4 +243,34 @@ func (m *Middleware) revisionBodyKeys(c *gin.Context, kind string, id int64, val
 		revisionAdd(&keys, parent, parentID)
 	}
 	return keys, nil
+}
+
+// A guarded transfer must use the same source resource in the revision lookup
+// and the request DTO. JSON struct decoding accepts case-insensitive aliases;
+// reject those and repeated source fields before checking revision tokens.
+func validTransferSourceField(body []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return false
+	}
+	const sourceField = "from_resource_id"
+	seen := false
+	for decoder.More() {
+		token, err := decoder.Token()
+		field, ok := token.(string)
+		if err != nil || !ok {
+			return false
+		}
+		if strings.EqualFold(field, sourceField) {
+			if seen || field != sourceField {
+				return false
+			}
+			seen = true
+		}
+		var value json.RawMessage
+		if err = decoder.Decode(&value); err != nil {
+			return false
+		}
+	}
+	return true
 }

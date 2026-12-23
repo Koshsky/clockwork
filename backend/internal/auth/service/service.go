@@ -302,7 +302,9 @@ func (s *AuthService) startSweep() {
 
 // sweepExpired — background cleanup of long-expired sessions (best-effort).
 func (s *AuthService) sweepExpired(ctx context.Context) {
-	_ = s.sessions.DeleteExpiredSessions(ctx, time.Now().Add(-activeSessionSweepWindow))
+	if err := s.sessions.DeleteExpiredSessions(ctx, time.Now().Add(-activeSessionSweepWindow)); err != nil {
+		s.logger.WarnContext(ctx, "auth: expired session cleanup failed", "error", err)
+	}
 }
 
 // generateRefreshToken — an opaque 256-bit token (crypto/rand, hex).

@@ -4270,7 +4270,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Attach a user to a resource (vp — only own subordinates)",
+                "description": "Attach a user to a resource (vp — only own subordinates), or atomically move from the expected from_resource_id",
                 "consumes": [
                     "application/json"
                 ],
@@ -7472,6 +7472,11 @@ const docTemplate = `{
         "dto.AddMemberRequest": {
             "type": "object",
             "properties": {
+                "from_resource_id": {
+                    "description": "FromResourceID opts into an atomic move from the expected prior membership.",
+                    "type": "integer",
+                    "example": 2
+                },
                 "user_id": {
                     "type": "integer",
                     "example": 7
@@ -7799,6 +7804,9 @@ const docTemplate = `{
         "dto.CreateDependencyRequest": {
             "type": "object",
             "properties": {
+                "cascade": {
+                    "type": "boolean"
+                },
                 "depends_on_task_id": {
                     "type": "integer",
                     "example": 10
@@ -9232,6 +9240,9 @@ const docTemplate = `{
         "dto.UpdateDependencyRequest": {
             "type": "object",
             "properties": {
+                "cascade": {
+                    "type": "boolean"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -9394,6 +9405,9 @@ const docTemplate = `{
         "dto.UpdateTaskRequest": {
             "type": "object",
             "properties": {
+                "cascade": {
+                    "type": "boolean"
+                },
                 "color": {
                     "type": "string",
                     "example": "#0f83c4"
@@ -9437,6 +9451,7 @@ const docTemplate = `{
                 "hire_date": {
                     "type": "string",
                     "format": "date",
+                    "x-nullable": true,
                     "example": "2025-01-10"
                 },
                 "last_name": {
@@ -9462,6 +9477,7 @@ const docTemplate = `{
                 "termination_date": {
                     "type": "string",
                     "format": "date",
+                    "x-nullable": true,
                     "example": "2026-12-31"
                 },
                 "username": {
@@ -9834,7 +9850,7 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "1.8.2",
+	Version:          "1.8.3",
 	Host:             "localhost:8080",
 	BasePath:         "/api/v1",
 	Schemes:          []string{"http"},

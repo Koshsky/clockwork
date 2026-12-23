@@ -70,7 +70,7 @@ if tokens >= 1 then
 end
 
 local retry = math.ceil((1 - tokens) / rate * 1000)
-redis.call('SET', KEYS[1], tostring(tokens) .. ':' .. tostring(last), 'PX', ttl)
+redis.call('SET', KEYS[1], tostring(tokens) .. ':' .. tostring(now), 'PX', ttl)
 return {0, retry}
 `)
 

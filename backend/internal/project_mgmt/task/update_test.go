@@ -141,3 +141,7 @@ func assertTaskUpdate(
 		t.Fatalf("response differs from saved task: %+v", got)
 	}
 }
+
+func (r *updateRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}

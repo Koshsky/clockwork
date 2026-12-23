@@ -437,3 +437,100 @@ test('broken diagnostic observers cannot reject a durable acknowledgement', asyn
   assert.equal(f.calls.length, 1); assert.equal((await f.queue.control({ action: 'list' })).length, 0)
   assert.equal((await task(f)).title, 'After')
 })
+
+
+test('range mutation commits over 128 overlapping cached windows and leaves historical ranges intact', async t => {
+  const f = await fixture(t)
+  const repo = f.storage.forScope({ server: base, accountId: 7 })
+  const changes = [], overlap = [], historical = []
+  for (let i = 0; i < 130; i++) {
+    const begin = new Date(Date.UTC(2026, 6, 1 + i)).toISOString().slice(0, 10)
+    overlap.push(base + '/user/7/days?start_date=' + begin + '&end_date=2026-11-30')
+    const day = new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)
+    historical.push(base + '/user/7/days?start_date=' + day + '&end_date=' + day)
+  }
+  for (const key of [...overlap, ...historical]) {
+    const value = { ts: 1, data: { data: [] } }
+    changes.push({ key, expectedRevision: 0, baseline: value, projection: value, revisions: { 'user_days:7': 'days-v1', states: 'states-v1' } })
+  }
+  await repo.cacheCommit({ changes })
+  const { result, operationId } = await f.submit({ route: 'PUT /user/{id}/days', path: { id: '7' }, body: { state_id: 9, start_date: '2026-11-10', end_date: '2026-11-11' } })
+  assert.equal(result.queued, true)
+  for (const key of overlap) assert.equal((await repo.cacheRead({ key })).projection.data.data.length, 1)
+  for (const key of historical) { const row = await repo.cacheRead({ key }); assert.equal(row.revision, 1); assert.deepEqual(row.projection.data.data, []) }
+  await f.queue.control({ action: 'discard', operationIds: [operationId] })
+  for (const key of overlap) assert.deepEqual((await repo.cacheRead({ key })).projection.data.data, [])
+  assert.equal((await repo.receipt({ operationId })).status, 'queued')
+})
+
+test('offline resource create respects owner filter and page size', async t => {
+  const f = await fixture(t), owner1 = base + '/resources?limit=1&offset=0&owner_id=1', owner2 = base + '/resources?limit=1&offset=0&owner_id=2'
+  await f.queue.cachePut(owner1, { ts: 1, data: { data: { items: [{ id: 1, owner_id: 1 }], total: 1 } } })
+  await f.queue.cachePut(owner2, { ts: 1, data: { data: { items: [], total: 0 } } })
+  await f.submit({ route: 'POST /resources', body: { owner_id: 1, code: 'NEW' }, tempId: -101 })
+  assert.deepEqual((await f.queue.cacheGet(owner1)).data.data, { items: [{ id: 1, owner_id: 1 }], total: 2 })
+  assert.deepEqual((await f.queue.cacheGet(owner2)).data.data, { items: [], total: 0 })
+})
+
+test('offline transfer projects both memberships in a single durable intent', async t => {
+  const f = await fixture(t), from = base + '/resources/40/members', to = base + '/resources/41/members'
+  await f.queue.cachePut(from, { ts: 1, data: { data: [{ id: 7 }] } }, { 'resource:40': 'resource-v1' })
+  await f.queue.cachePut(to, { ts: 1, data: { data: [] } }, { 'resource:41': 'resource-v2' })
+  const result = await f.submit({ route: 'POST /resources/{id}/members', path: { id: '41' }, body: { user_id: 7, from_resource_id: 40 } })
+  assert.equal(result.result.queued, true)
+  assert.deepEqual((await f.queue.cacheGet(from)).data.data, [])
+  assert.equal((await f.queue.cacheGet(to)).data.data[0].id, 7)
+  const rows = await f.queue.control({ action: 'list' })
+  assert.equal(rows.length, 1)
+  assert.deepEqual(rows[0].input.body._preconditions, { 'resource:40': 'resource-v1', 'resource:41': 'resource-v2' })
+})
+
+test('offline resource owner change reconstructs both complete headers and filtered page boundaries', async t => {
+  const f = await fixture(t)
+  const old = [{ id: 40, owner_id: 1, title: 'Moving' }, { id: 60, owner_id: 1 }], target = [{ id: 50, owner_id: 2 }, { id: 70, owner_id: 2 }]
+  const header = owner => '/local/resource-header?owner_id=' + owner
+  const page = (owner, offset) => base + '/resources?limit=1&offset=' + offset + '&owner_id=' + owner
+  const value = (items, total, ts = 1) => ({ ts, data: { data: { items, total } } })
+  await f.queue.cachePut(header('all'), { ts: 1, data: [old[0], target[0], old[1], target[1]] })
+  await f.queue.cachePut(header(1), { ts: 1, data: old })
+  await f.queue.cachePut(header(2), { ts: 1, data: target })
+  for (const [owner, rows] of [[1, old], [2, target]]) for (let offset = 0; offset < 3; offset++) {
+    await f.queue.cachePut(page(owner, offset), value(rows.slice(offset, offset + 1), rows.length), { 'resource:40': 'resource-v1' })
+  }
+  const { result, operationId } = await f.submit({ route: 'PUT /resources/{id}', path: { id: '40' }, body: { owner_id: 2 } })
+  assert.equal(result.queued, true)
+  const moved = { ...old[0], owner_id: 2 }
+  assert.deepEqual((await f.queue.cacheGet(header(1))).data, [old[1]])
+  assert.deepEqual((await f.queue.cacheGet(header(2))).data, [moved, ...target])
+  assert.deepEqual((await f.queue.cacheGet(header('all'))).data, [moved, target[0], old[1], target[1]])
+  for (const [owner, rows] of [[1, [old[1]]], [2, [moved, ...target]]]) for (let offset = 0; offset < 3; offset++) {
+    assert.deepEqual((await f.queue.cacheGet(page(owner, offset))).data.data, { items: rows.slice(offset, offset + 1), total: rows.length })
+  }
+  // Refreshing one page whilst the transfer is pending must replay against the roster, too.
+  await f.queue.cachePut(page(2, 0), value([target[0]], 2))
+  assert.deepEqual((await f.queue.cacheGet(page(2, 0))).data.data, { items: [moved], total: 3 })
+  await f.restart()
+  assert.deepEqual((await f.queue.cacheGet(header(2))).data, [moved, ...target])
+  await f.queue.control({ action: 'discard', operationIds: [operationId] })
+  assert.deepEqual((await f.queue.cacheGet(header(1))).data, old)
+  assert.deepEqual((await f.queue.cacheGet(header(2))).data, target)
+  assert.deepEqual((await f.queue.cacheGet(page(2, 0))).data.data, { items: [target[0]], total: 2 })
+})
+
+test('offline resource owner change marks partial filtered pages unavailable until authoritative refresh', async t => {
+  const f = await fixture(t), old = base + '/resources?limit=1&offset=0&owner_id=1', target = base + '/resources?limit=1&offset=0&owner_id=2'
+  await f.queue.cachePut(old, { ts: 1, data: { data: { items: [{ id: 40, owner_id: 1 }], total: 2 } } }, { 'resource:40': 'resource-v1' })
+  await f.queue.cachePut(target, { ts: 1, data: { data: { items: [{ id: 50, owner_id: 2 }], total: 2 } } })
+  const { result } = await f.submit({ route: 'PUT /resources/{id}', path: { id: '40' }, body: { owner_id: 2 } })
+  assert.equal(result.queued, true)
+  for (const key of [old, target]) {
+    const cached = await f.queue.cacheGet(key)
+    assert.equal(cached.status, 503)
+    assert.equal(cached.data.error.code, 'LOCAL_SNAPSHOT_MISSING')
+  }
+  assert.deepEqual((await f.queue.cacheGet(old)).data.data.items, [])
+  assert.deepEqual((await f.queue.cacheGet(target)).data.data.items, [{ id: 50, owner_id: 2 }])
+  const response = await f.queue.api({ operation: 'GET /resources', query: { limit: '1', offset: '0', owner_id: '2' }, snapshotOnly: true }, () => { throw new Error('No network during snapshot read') })
+  assert.equal(response.status, 503)
+  assert.equal(response.data.error.code, 'LOCAL_SNAPSHOT_MISSING')
+})

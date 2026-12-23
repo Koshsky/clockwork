@@ -240,6 +240,14 @@ func (m *Middleware) finishOperation(
 		return
 	}
 	if err := tx.Commit(c.Request.Context()); err != nil {
+		if known, validation := errapi.ScheduleConstraint(err); known {
+			m.record(c, diagnostics.Durable, diagnostics.Rejected, nil)
+			c.Header(headerOperationStatus, "unrecorded")
+			writer.reset()
+			response.Error(c, m.logger, validation)
+			writer.flush()
+			return
+		}
 		m.operationFailure(c, writer, err)
 		return
 	}

@@ -39,6 +39,21 @@ func NewService(
 // not close a cycle and the successor's current dates must already satisfy the
 // new constraint.
 func (s *Service) CreateDependency(
+	ctx context.Context, taskID int64, req dto.CreateDependencyRequest,
+) (*dto.DependencyResponse, error) {
+	var result *dto.DependencyResponse
+	failure := s.repository.WithPlanningWrite(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = s.createDependency(ctx, taskID, req)
+		return err
+	})
+	if failure != nil {
+		return nil, failure
+	}
+	return result, nil
+}
+
+func (s *Service) createDependency(
 	ctx context.Context,
 	taskID int64,
 	req dto.CreateDependencyRequest,
@@ -88,10 +103,16 @@ func (s *Service) CreateDependency(
 
 	// The successor's CURRENT dates must satisfy the new edge — a link that
 	// contradicts the existing schedule cannot be stored.
-	if err = checkConstraint(
-		link.TaskTitle, link.TaskStartDate, link.TaskEndDate,
-		req.Type, link.PredTitle, link.PredStartDate, link.PredEndDate,
-	); err != nil {
+	if req.Cascade {
+		if _, err = s.resolveSchedule(
+			ctx,
+			taskID,
+			nil,
+			&scheduleEdge{taskID: taskID, predecessorID: req.DependsOnTaskID, typ: req.Type},
+		); err != nil {
+			return nil, err
+		}
+	} else if err = checkConstraint(link.TaskTitle, link.TaskStartDate, link.TaskEndDate, req.Type, link.PredTitle, link.PredStartDate, link.PredEndDate); err != nil {
 		return nil, err
 	}
 
@@ -123,6 +144,21 @@ func (s *Service) ListDependencies(
 // UpdateDependencyType changes the type of an existing link. The new type must
 // not contradict the successor's current dates.
 func (s *Service) UpdateDependencyType(
+	ctx context.Context, taskID, depID int64, req dto.UpdateDependencyRequest,
+) (*dto.DependencyResponse, error) {
+	var result *dto.DependencyResponse
+	failure := s.repository.WithPlanningWrite(ctx, func(ctx context.Context) error {
+		var err error
+		result, err = s.updateDependencyType(ctx, taskID, depID, req)
+		return err
+	})
+	if failure != nil {
+		return nil, failure
+	}
+	return result, nil
+}
+
+func (s *Service) updateDependencyType(
 	ctx context.Context,
 	taskID, depID int64,
 	req dto.UpdateDependencyRequest,
@@ -146,7 +182,16 @@ func (s *Service) UpdateDependencyType(
 	}
 
 	if dep.Type != req.Type {
-		if err = s.checkDateChange(ctx, taskID, depID, req.Type); err != nil {
+		if req.Cascade {
+			if _, err = s.resolveSchedule(
+				ctx,
+				taskID,
+				nil,
+				&scheduleEdge{id: depID, taskID: taskID, predecessorID: dep.DependsOnTaskID, typ: req.Type},
+			); err != nil {
+				return nil, err
+			}
+		} else if err = s.checkDateChange(ctx, taskID, depID, req.Type); err != nil {
 			return nil, err
 		}
 	}
@@ -195,6 +240,20 @@ func (s *Service) CheckTaskDates(
 	}
 	for i := range constraints {
 		c := &constraints[i]
+		if c.Outgoing {
+			if err = checkConstraint(
+				c.PredTitle,
+				c.PredStartDate,
+				c.PredEndDate,
+				c.Type,
+				taskTitle,
+				start,
+				end,
+			); err != nil {
+				return err
+			}
+			continue
+		}
 		if err = checkConstraint(
 			taskTitle, start, end,
 			c.Type, c.PredTitle, c.PredStartDate, c.PredEndDate,
@@ -226,6 +285,9 @@ func (s *Service) checkDateChange(
 	}
 	for i := range constraints {
 		c := &constraints[i]
+		if c.Outgoing {
+			continue
+		}
 		typ := c.Type
 		if c.ID == depID {
 			typ = newType

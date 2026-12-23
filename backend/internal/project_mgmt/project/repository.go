@@ -9,6 +9,7 @@ import (
 )
 
 type Repository interface {
+	WithPlanningWrite(ctx context.Context, write func(context.Context) error) error
 	CreateProject(
 		ctx context.Context,
 		ownerID *int64,

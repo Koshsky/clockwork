@@ -3,6 +3,7 @@ package dto
 import "github.com/Koshsky/erp-backend/pkg/date"
 
 type UpdateTaskRequest struct {
+	Cascade bool `json:"cascade,omitempty"`
 	// ProcessID is intentionally absent: a task never changes its process.
 	// ParentID is absent too: the parent is fixed at creation.
 	OwnerID       *int64     `json:"owner_id"       example:"1"`

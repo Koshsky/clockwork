@@ -17,7 +17,7 @@ import (
 const addMember = `-- name: AddMember :exec
 INSERT INTO resource_members (resource_id, user_id)
 VALUES ($1::bigint, $2::bigint)
-ON CONFLICT DO NOTHING
+ON CONFLICT (resource_id, user_id) DO NOTHING
 `
 
 type AddMemberParams struct {
@@ -128,6 +128,17 @@ func (q *Queries) DeleteResource(ctx context.Context, resourceID int64) error {
 	return err
 }
 
+const findMemberResource = `-- name: FindMemberResource :one
+SELECT resource_id FROM resource_members WHERE user_id = $1::bigint
+`
+
+func (q *Queries) FindMemberResource(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, findMemberResource, userID)
+	var resource_id int64
+	err := row.Scan(&resource_id)
+	return resource_id, err
+}
+
 const findResource = `-- name: FindResource :one
 SELECT r.id, r.code, r.title, r.color, r.owner_id,
     COUNT(rm.user_id)::bigint AS employees_count,
@@ -231,14 +242,15 @@ const listResourceAbsence = `-- name: ListResourceAbsence :many
 SELECT u.id AS user_id,
        CONCAT_WS(' ', NULLIF(u.last_name, ''), NULLIF(u.first_name, ''), NULLIF(u.middle_name, '')) AS user_name,
        s.id AS state_id, s.code AS state_code, s.name AS state_name,
-       es.start_date, es.end_date
+       GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date))::date AS start_date,
+       LEAST(es.end_date, COALESCE(u.termination_date, es.end_date))::date AS end_date
 FROM user_states es
 JOIN resource_members rm ON rm.user_id = es.user_id AND rm.resource_id = $1::bigint
 JOIN users u ON u.id = es.user_id
 JOIN states s ON s.id = es.state_id
 WHERE s.is_available = FALSE
-  AND es.end_date >= $2::date
-  AND es.start_date <= $3::date
+  AND GREATEST(es.start_date, COALESCE(u.hire_date, es.start_date), $2::date)
+      <= LEAST(es.end_date, COALESCE(u.termination_date, es.end_date), $3::date)
 ORDER BY es.start_date ASC, u.last_name ASC
 `
 
@@ -417,6 +429,25 @@ func (q *Queries) ListResourcesByOwnerID(ctx context.Context, ownerID int64) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveMember = `-- name: MoveMember :execrows
+UPDATE resource_members SET resource_id = $1::bigint
+WHERE user_id = $2::bigint AND resource_id = $3::bigint
+`
+
+type MoveMemberParams struct {
+	TargetResourceID int64 `json:"target_resource_id"`
+	UserID           int64 `json:"user_id"`
+	FromResourceID   int64 `json:"from_resource_id"`
+}
+
+func (q *Queries) MoveMember(ctx context.Context, arg MoveMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveMember, arg.TargetResourceID, arg.UserID, arg.FromResourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const ownerChain = `-- name: OwnerChain :one

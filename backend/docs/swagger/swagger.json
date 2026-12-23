@@ -16,7 +16,7 @@
             "name": "Apache 2.0",
             "url": "http://www.apache.org/licenses/LICENSE-2.0.html"
         },
-        "version": "1.8.2"
+        "version": "1.8.3"
     },
     "host": "localhost:8080",
     "basePath": "/api/v1",
@@ -4267,7 +4267,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Attach a user to a resource (vp — only own subordinates)",
+                "description": "Attach a user to a resource (vp — only own subordinates), or atomically move from the expected from_resource_id",
                 "consumes": [
                     "application/json"
                 ],
@@ -7469,6 +7469,11 @@
         "dto.AddMemberRequest": {
             "type": "object",
             "properties": {
+                "from_resource_id": {
+                    "description": "FromResourceID opts into an atomic move from the expected prior membership.",
+                    "type": "integer",
+                    "example": 2
+                },
                 "user_id": {
                     "type": "integer",
                     "example": 7
@@ -7796,6 +7801,9 @@
         "dto.CreateDependencyRequest": {
             "type": "object",
             "properties": {
+                "cascade": {
+                    "type": "boolean"
+                },
                 "depends_on_task_id": {
                     "type": "integer",
                     "example": 10
@@ -9229,6 +9237,9 @@
         "dto.UpdateDependencyRequest": {
             "type": "object",
             "properties": {
+                "cascade": {
+                    "type": "boolean"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -9391,6 +9402,9 @@
         "dto.UpdateTaskRequest": {
             "type": "object",
             "properties": {
+                "cascade": {
+                    "type": "boolean"
+                },
                 "color": {
                     "type": "string",
                     "example": "#0f83c4"
@@ -9434,6 +9448,7 @@
                 "hire_date": {
                     "type": "string",
                     "format": "date",
+                    "x-nullable": true,
                     "example": "2025-01-10"
                 },
                 "last_name": {
@@ -9459,6 +9474,7 @@
                 "termination_date": {
                     "type": "string",
                     "format": "date",
+                    "x-nullable": true,
                     "example": "2026-12-31"
                 },
                 "username": {

@@ -74,7 +74,7 @@ func profileTestPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(t.Context(), `INSERT INTO users(id,last_name,first_name,username,password_hash,preset) VALUES
- (41,'Manager','Fixture','manager-erp137','fixture-hash','worker'),
+ (41,'Manager','Fixture','manager-erp137','fixture-hash','admin'),
  (42,'Example','Initial','user-erp137','old-fixture-hash','admin');
  UPDATE users SET manager_id=41 WHERE id=42;`); err != nil {
 		t.Fatal(err)

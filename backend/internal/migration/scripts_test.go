@@ -33,6 +33,9 @@ func TestCoreMatchesDeployedFlywayChecksums(t *testing.T) {
 		-1043891658,
 		-1448455424,
 		697138212,
+		847437506,
+		714931136,
+		-112759281,
 	}
 	if len(scripts) != len(want) {
 		t.Fatalf("got %d core scripts, want %d", len(scripts), len(want))

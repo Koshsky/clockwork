@@ -14,6 +14,11 @@ import { legacyQueueAvailability } from '@/platform/state'
 import { platformCapabilities } from '@/platform/context'
 
 /**
+ * Legacy IndexedDB mutation queue retained for compatibility test paths.
+ * Production web builds have no durable queue; Electron delegates to the
+ * main-owned SQLite queue and preserves unresolved operations across accounts.
+ * The following retention rules describe only the legacy implementation.
+ *
  * Mutation queue (outbox pattern): create/update/delete requests made
  * while offline are stored in IndexedDB and sent to the backend when the
  * network returns (see sync.ts). The view is already updated optimistically

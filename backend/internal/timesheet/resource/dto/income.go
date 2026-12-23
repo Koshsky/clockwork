@@ -16,4 +16,6 @@ type UpdateResourceRequest struct {
 
 type AddMemberRequest struct {
 	UserID int64 `json:"user_id" example:"7"`
+	// FromResourceID opts into an atomic move from the expected prior membership.
+	FromResourceID *int64 `json:"from_resource_id,omitempty" example:"2"`
 }

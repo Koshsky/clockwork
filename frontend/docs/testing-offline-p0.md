@@ -1,5 +1,14 @@
 # Offline P0 integration tests
 
+The IndexedDB browser scenarios below document the historical offline platform.
+For the current desktop implementation, set `ERP_TEST_ISOLATED=1`,
+`ERP_TEST_DESKTOP=1`, `ELECTRON_EXECUTABLE`, `ERP_TEST_PASSWORD`,
+`ERP_TEST_API` (the local backend origin), and `ERP_TEST_URL` (the local Vite
+origin) when invoking this runner. It delegates to
+`tests/desktop-command-delivery.mjs` to exercise the main-owned SQLite queue
+against an isolated local backend. The production web build has no durable
+offline mutation queue. See the [current storage contract](no-ttl-local-storage.md).
+
 Run against the local Vite frontend and local dev backend, with the current migrations installed. The Vite API proxy must target the local backend (`VITE_API_PROXY_TARGET=http://127.0.0.1:8080`). The test accepts only loopback frontend URLs.
 
 ```sh

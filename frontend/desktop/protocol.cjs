@@ -55,7 +55,7 @@ const entities = {
 }
 for (const [name, fields] of Object.entries(entities)) {
   command[name + '.create'] = shape(optionalFields(fields))
-  command[name + '.update'] = shape({ id, patch: shape(optionalFields(fields)) })
+  command[name + '.update'] = shape({ id, patch: shape(optionalFields(name === 'task' ? { ...fields, cascade: boolean } : fields)) })
   command[name + '.delete'] = shape({ id })
 }
 const permission = shape({ resource: shortText, action: shortText, scope: optional(shortText), granted: optional(boolean) })
@@ -63,12 +63,12 @@ const preset = { tag: shortText, name: shortText, description: shortText }
 const userFields = { username: shortText, first_name: shortText, last_name: shortText, middle_name: shortText, position: shortText, hire_date: date, termination_date: date, manager_id: nullable(positive), preset: nullable(shortText), password_hash: text, permissions: list(permission) }
 Object.assign(command, {
   'task.move': shape({ id, ...range }),
-  'dependency.create': shape({ taskId: id, dependency: shape({ depends_on_task_id: optional(id), type: optional(shortText) }) }),
-  'dependency.update': shape({ taskId: id, id, patch: shape({ type: optional(shortText) }) }),
+  'dependency.create': shape({ taskId: id, dependency: shape({ depends_on_task_id: optional(id), type: optional(shortText), cascade: optional(boolean) }) }),
+  'dependency.update': shape({ taskId: id, id, patch: shape({ type: optional(shortText), cascade: optional(boolean) }) }),
   'dependency.delete': shape({ taskId: id, id }),
   'assignment.create': shape({ task_id: optional(id), resource_id: optional(id), quantity: optional(number) }),
   'assignment.delete': shape({ id }),
-  'resource.addMember': shape({ resourceId: id, userId: positive }),
+  'resource.addMember': shape({ resourceId: id, userId: positive, fromResourceId: optional(id) }),
   'resource.removeMember': shape({ resourceId: id, userId: positive }),
   'timesheet.assignRange': shape({ ...range, userId: positive, stateId: id }),
   'timesheet.clearRange': shape({ ...range, userId: positive, stateId: optional(id) }),
@@ -78,7 +78,7 @@ Object.assign(command, {
   'comment.create': shape({ taskId: id, comment: shape({ content: optional(text), parent_id: optional(id) }) }),
   'comment.delete': shape({ taskId: id, id }),
   'account.create': shape(optionalFields(userFields)),
-  'account.update': shape({ id: positive, patch: shape(optionalFields(Object.fromEntries(Object.entries(userFields).filter(([key]) => !['password_hash', 'permissions'].includes(key))))) }),
+  'account.update': shape({ id: positive, patch: shape(optionalFields(Object.fromEntries(Object.entries({ ...userFields, hire_date: nullable(date), termination_date: nullable(date) }).filter(([key]) => !['password_hash', 'permissions'].includes(key))))) }),
   'account.delete': shape({ id: positive }),
   'account.setManager': shape({ id: positive, managerId: nullable(positive) }),
   'rbac.upsertRule': shape({ preset: shortText, resource: shortText, action: shortText, scope: shortText }),

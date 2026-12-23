@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import type { Ref } from 'vue'
+import { createCommandIntent, withCommandIntent } from '@/store/data/commandIntent'
 import type { ModalField, ModalFormProps } from '../components/common/ModalForm'
 
 export interface EditModalResult {
@@ -24,27 +25,31 @@ export function useEditModal<T>(
 ) {
   const edit: Ref<T | null> = ref(null)
   const saving = ref(false)
+  let intent: string | undefined
 
   const fields = computed(() => (edit.value ? buildFields(edit.value) : []))
   const title = computed(() => (edit.value ? getTitle(edit.value) : ''))
 
   function open(state: T) {
     if (canEdit && !canEdit(state)) return
+    intent = createCommandIntent()
     edit.value = state
   }
 
   function close() {
+    intent = undefined
     edit.value = null
   }
 
   async function submit(values: Record<string, string | number>) {
     if (!edit.value || (canEdit && !canEdit(edit.value))) return
     saving.value = true
-    const res = await onSave(edit.value, values)
-    saving.value = false
-    if (res.ok) {
-      edit.value = null
-    }
+    const own = intent
+    const state = edit.value
+    try {
+      const res = await withCommandIntent(own, () => onSave(state, values))
+      if (res.ok && intent === own) close()
+    } finally { saving.value = false }
     // On failure the modal stays open; the toast reports the error.
   }
 

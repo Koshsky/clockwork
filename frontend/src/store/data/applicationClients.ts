@@ -44,7 +44,7 @@ export function createApplicationServices(configuration?: () => Configuration, r
     list(limit?: number, ownerId?: number, offset?: number, options?: RawAxiosRequestConfig) { return readResponse('resource.list', { limit, ownerId, offset }, options) },
     members(id: number, options?: RawAxiosRequestConfig) { return readResponse('resource.members', { resourceId: id }, options) },
     absences(id: number, startDate: string, endDate: string, options?: RawAxiosRequestConfig) { return readResponse('resource.absences', { resourceId: id, start: startDate, end: endDate }, options) },
-    addMember(id: number, body: DtoAddMemberRequest, options?: RawAxiosRequestConfig) { return commandResponse('resource.addMember', { resourceId: id, userId: body.user_id! }, options) },
+    addMember(id: number, body: DtoAddMemberRequest, options?: RawAxiosRequestConfig) { return commandResponse('resource.addMember', { resourceId: id, userId: body.user_id!, fromResourceId: body.from_resource_id }, options) },
     removeMember(id: number, userId: number, options?: RawAxiosRequestConfig) { return commandResponse('resource.removeMember', { resourceId: id, userId }, options) },
   },
   states: {

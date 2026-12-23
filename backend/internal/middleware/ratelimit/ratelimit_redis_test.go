@@ -154,6 +154,31 @@ func TestRedisLimiterRefills(t *testing.T) {
 	}
 }
 
+func TestRedisLimiterDeniedRequestsDoNotRefillTwice(t *testing.T) {
+	t.Parallel()
+	provider, mr := newRedisProvider(t)
+	handler := provider.New(ratelimit.Config{
+		RequestsPerSecond: 100,
+		Burst:             1,
+		Expiration:        5 * time.Minute,
+	})
+	base := time.Now().UTC().Truncate(time.Millisecond)
+	mr.SetTime(base)
+	if status, _ := runProvider(handler); status != http.StatusOK {
+		t.Fatalf("initial request: %d", status)
+	}
+	for ms := 1; ms < 10; ms++ {
+		mr.SetTime(base.Add(time.Duration(ms) * time.Millisecond))
+		if status, _ := runProvider(handler); status != http.StatusTooManyRequests {
+			t.Fatalf("request at %d ms: %d, want 429", ms, status)
+		}
+	}
+	mr.SetTime(base.Add(11 * time.Millisecond))
+	if status, _ := runProvider(handler); status != http.StatusOK {
+		t.Fatalf("refilled request: %d", status)
+	}
+}
+
 // TestRedisLimiterKeyedByClientIP checks keys are scoped per IP (default key).
 func TestRedisLimiterKeyedByClientIP(t *testing.T) {
 	t.Parallel()

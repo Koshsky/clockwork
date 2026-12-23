@@ -4,6 +4,7 @@ package idempotency_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -581,5 +582,44 @@ func TestRevisionHTTPRevokedRightsBlockNewIntentButNotAcceptedReceipt(t *testing
 	f.a.expect(replay, http.StatusOK)
 	if replay.header.Get("Idempotency-Replayed") != "true" {
 		t.Fatal("rights revocation hid accepted historical acknowledgement")
+	}
+}
+
+func TestRevisionHTTPTransferRequiresCanonicalSource(t *testing.T) {
+	t.Parallel()
+	f := newRevisionHTTP(t)
+	user, _ := f.a.worker()
+	source := f.path("resources", f.resource)
+	destinationID := f.a.create("/resources", map[string]any{"title": f.a.prefix + "-target", "code": f.a.prefix + "-target", "owner_id": 1})
+	destination := f.path("resources", destinationID)
+	member, _ := json.Marshal(map[string]any{"user_id": user})
+	f.a.expect(f.a.call(f.a.admin, http.MethodPost, source+"/members", "", member, nil), http.StatusNoContent)
+	tokens := f.read(destination).Revisions
+	encodedTokens, err := json.Marshal(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, fields string }{
+		{"alias", fmt.Sprintf(`"FROM_RESOURCE_ID":%d`, f.resource)},
+		{"mixed-alias", fmt.Sprintf(`"from_resource_id":%d,"FROM_RESOURCE_ID":%d`, destinationID, f.resource)},
+		{"duplicate", fmt.Sprintf(`"from_resource_id":%d,"from_resource_id":%d`, destinationID, f.resource)},
+	} {
+		body := []byte(fmt.Sprintf(`{"user_id":%d,%s,"_preconditions":%s}`, user, tc.fields, encodedTokens))
+		reply := f.write(http.MethodPost, destination+"/members", f.a.prefix+"-"+tc.name, body)
+		f.a.expect(reply, http.StatusBadRequest)
+		if reply.header.Get("Revision-Status") != "invalid" {
+			t.Fatalf("%s did not return invalid revision status", tc.name)
+		}
+	}
+	f.a.expect(f.write(http.MethodPost, destination+"/members", f.a.prefix+"-missing-source",
+		f.body(map[string]any{"user_id": user, "from_resource_id": f.resource}, tokens)), http.StatusConflict)
+	maps.Copy(tokens, f.read(source).Revisions)
+	f.a.expect(f.write(http.MethodPost, destination+"/members", f.a.prefix+"-canonical",
+		f.body(map[string]any{"user_id": user, "from_resource_id": f.resource}, tokens)), http.StatusOK)
+	var members []struct {
+		ID int64 `json:"id"`
+	}
+	if err = json.Unmarshal(f.read(destination+"/members").Snapshot, &members); err != nil || len(members) != 1 || members[0].ID != user {
+		t.Fatalf("canonical guarded transfer was not applied: %+v %v", members, err)
 	}
 }

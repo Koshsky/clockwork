@@ -286,3 +286,69 @@ it('invalidates cached and pending directory responses when real permissions cha
   expect(app.usersError).toBeNull()
   expect(fake.api.userAllGet).toHaveBeenCalledTimes(3)
 })
+
+it('removes old resource and employee rows on authoritative shrink, then requests the actual next offset', async () => {
+  const app = useAppStore(), ts = useTimesheetStore()
+  app.resources = [{ id: 8 }, { id: 9 }]; app.resourcesTotal = 3
+  ts.employees = [{ id: 2 }, { id: 3 }]; ts.employeesTotal = 3
+  ts.periodsByEmployee = { 2: [{ id: 1 }], 3: [{ id: 2 }] }
+  fake.api.resourcesGet.mockResolvedValueOnce(body({ items: [{ id: 9 }, { id: 10 }], total: 3 })).mockResolvedValueOnce(body({ items: [{ id: 11 }], total: 3 }))
+  fake.api.userGet.mockResolvedValueOnce(body({ items: [{ id: 3 }, { id: 4 }], total: 3 })).mockResolvedValueOnce(body({ items: [{ id: 5 }], total: 3 }))
+  await app.refreshResources(); await ts.refreshEmployees()
+  expect(app.resources.map(row => row.id)).toEqual([9, 10]); expect(ts.employees.map(row => row.id)).toEqual([3, 4])
+  expect(ts.periodsByEmployee[2]).toBeUndefined()
+  await app.loadMoreResources(); await ts.loadMoreEmployees()
+  expect(app.resources.map(row => row.id)).toEqual([9, 10, 11]); expect(ts.employees.map(row => row.id)).toEqual([3, 4, 5])
+  expect(app.resourcesHasMore).toBe(false); expect(ts.employeesHasMore).toBe(false)
+})
+it('reconciles an extra resource page loaded while the first refresh page was pending', async () => {
+  const app = useAppStore(), first = deferred<ReturnType<typeof body>>()
+  app.resources = [{ id: 8 }]; app.resourcesTotal = 3
+  fake.api.resourcesGet.mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(body({ items: [{ id: 9, code: 'load-more' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 9, code: 'fresh second page' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 10 }], total: 3 }))
+  const refreshing = app.refreshResources(true)
+  expect(await app.loadMoreResources()).toBe(true)
+  first.resolve(body({ items: [{ id: 8, code: 'fresh first page' }], total: 3 }))
+  await refreshing
+  expect(app.resources.map(row => row.code)).toEqual(['fresh first page', 'fresh second page'])
+  expect(await app.loadMoreResources()).toBe(true)
+  expect(fake.api.resourcesGet.mock.calls.map(args => args[2])).toEqual([0, 1, 1, 2])
+  expect(app.resources.map(row => row.id)).toEqual([8, 9, 10])
+})
+it('reconciles an extra employee page loaded while the first refresh page was pending', async () => {
+  const ts = useTimesheetStore(), first = deferred<ReturnType<typeof body>>()
+  ts.employees = [{ id: 2 }]; ts.employeesTotal = 3
+  fake.api.userGet.mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(body({ items: [{ id: 3, name: 'load-more' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 3, name: 'fresh second page' }], total: 3 }))
+    .mockResolvedValueOnce(body({ items: [{ id: 4 }], total: 3 }))
+  const refreshing = ts.refreshEmployees(undefined, true)
+  expect(await ts.loadMoreEmployees()).toBe(true)
+  first.resolve(body({ items: [{ id: 2, name: 'fresh first page' }], total: 3 }))
+  await refreshing
+  expect(ts.employees.map(row => row.name)).toEqual(['fresh first page', 'fresh second page'])
+  expect(await ts.loadMoreEmployees()).toBe(true)
+  expect(fake.api.userGet.mock.calls.map(args => args[5])).toEqual([0, 1, 1, 2])
+  expect(ts.employees.map(row => row.id)).toEqual([2, 3, 4])
+})
+it('loads users and candidate staff beyond the first 500-record page', async () => {
+  const first = Array.from({ length: 500 }, (_, i) => ({ id: i + 1 }))
+  const tail = [{ id: 501, name: 'Last candidate' }]
+  fake.api.userAccountsGet.mockResolvedValueOnce(body({ items: first, total: 501 })).mockResolvedValueOnce(body({ items: tail, total: 501 }))
+  fake.api.userGet.mockResolvedValueOnce(body({ items: first, total: 501 })).mockResolvedValueOnce(body({ items: tail, total: 501 }))
+  const app = useAppStore(); await app.loadAdminUsers(); await app.loadMyStaff()
+  expect(app.adminUsers).toHaveLength(501); expect(app.myStaff).toHaveLength(501)
+  expect(app.adminUsers[500]?.id).toBe(501); expect(app.myStaff[500]?.id).toBe(501)
+  expect(fake.api.userAccountsGet.mock.calls[1][5]).toBe(500)
+  expect(fake.api.userGet.mock.calls[1][5]).toBe(500)
+})
+it('clears stale absence details after denial while retaining known empty success', async () => {
+  const app = useAppStore(); app.absenceByResource = { 8: [{ user_name: 'Old' }] }
+  fake.api.resourcesIdAbsenceGet.mockRejectedValueOnce(forbidden()).mockResolvedValueOnce(body([]))
+  expect(await app.loadResourceAbsence(8, '2026-01-01', '2026-01-02')).toBe('forbidden')
+  expect(app.absenceByResource[8]).toBeUndefined()
+  expect(await app.loadResourceAbsence(8, '2026-01-01', '2026-01-02')).toBe('ok')
+  expect(app.absenceByResource[8]).toEqual([])
+})

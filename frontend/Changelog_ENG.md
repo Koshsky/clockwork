@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The web app and the desktop wrapper are versioned together.
 
+## [Unreleased]
+
+## [2.4.2] - 2026-12-23
+
+Planned release block: 2026-12-21.
+
+### Fixed
+
+- Task dependency changes and resource-member transfers use atomic backend operations with local previews.
+- Employee profile saves correctly handle manager errors and explicit clearing of employment dates.
+- Pending web confirmations remain associated with their originating editor; paginated directories discard stale rows and include users beyond the initial 500 records.
+- Resource absence details follow the visible range, distinguish unavailable results and bound concurrent requests.
+- Desktop timesheet cache updates respect date windows; paginated projections account for filters, and background synchronization refreshes active requests.
+- Electron bounds response sizes during streaming and updates its runtime and packaging dependencies.
+- Updated web runtime dependencies to address published vulnerabilities and corrected the resource recalculation browser test.
+
 ## [2.4.1] - 2026-12-09
 
 ### Changed

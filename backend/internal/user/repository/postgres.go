@@ -500,6 +500,10 @@ func (r *UserRepository) OwnerChain(ctx context.Context, id int64) (access.Owner
 // mapUserErr — a wrapper over errapi.MapPgConstraint: clear 4xx for
 // constraint errors (unique login 409, role/manager FK 400, CHECK 400).
 func mapUserErr(err error) error {
+	var pgErr *pgconn.PgError
+	if stderrors.As(err, &pgErr) && pgErr.ConstraintName == "users_last_admin" {
+		return errapi.NewValidationError("нельзя снять последнего админа")
+	}
 	return errapi.MapPgConstraint(err)
 }
 

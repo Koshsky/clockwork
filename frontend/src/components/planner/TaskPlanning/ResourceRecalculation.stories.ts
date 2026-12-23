@@ -76,7 +76,11 @@ function scenario(unit: PlanningUnit): Story {
       const check = async (rid: number, date: string, text: string) => {
         await waitFor(() => expect(cell(rid, date)?.textContent).toBe(text))
       }
-      const sheetAbsent = () => canvasElement.querySelector<HTMLElement>('.ts-cell[data-employee-id="51"][data-cell-index="1"] .tsc-inner')!.style.background !== 'transparent'
+      const sheetAbsent = () => {
+        const cell = canvasElement.querySelector<HTMLElement>('.ts-cell[data-employee-id="51"][data-cell-index="1"] .tsc-inner')!
+        const color = getComputedStyle(cell).backgroundColor
+        return color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)'
+      }
       const monday = '2026-11-09'
       await step('assignment and removal recalculate all resource rows', async () => {
         await check(1, monday, unit === 'week' ? '7/1' : '0/10')
@@ -195,7 +199,7 @@ function scenario(unit: PlanningUnit): Story {
               gesture.finish()
               await waitFor(() => expect(requests).toHaveLength(1))
               const proposed = commit.mock.calls[0][0] as { start_date: string; end_date: string }
-              expect(requests[0]).toEqual({ start_date: proposed.start_date, end_date: proposed.end_date })
+              expect(requests[0]).toEqual({ start_date: proposed.start_date, end_date: proposed.end_date, cascade: true })
               await check(12, date, '13/10')
               respond()
               await expect(pending).resolves.toBe(accepted)

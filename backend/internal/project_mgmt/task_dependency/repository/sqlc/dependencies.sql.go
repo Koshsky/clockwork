@@ -48,18 +48,10 @@ func (q *Queries) DeleteDependency(ctx context.Context, id int64) error {
 }
 
 const dependencyCycle = `-- name: DependencyCycle :one
-WITH RECURSIVE walk AS (
-	SELECT depends_on, 1 AS depth
-	FROM (
-		SELECT depends_on_task_id AS depends_on
-		FROM task_dependencies
-		WHERE task_id = $2::bigint
-	) start_edges
-	UNION ALL
-	SELECT d.depends_on_task_id, w.depth + 1
-	FROM walk w
-	JOIN task_dependencies d ON d.task_id = w.depends_on
-	WHERE w.depth < 100
+WITH RECURSIVE walk(depends_on) AS (
+	SELECT depends_on_task_id FROM task_dependencies WHERE task_id = $2::bigint
+	UNION
+	SELECT d.depends_on_task_id FROM walk w JOIN task_dependencies d ON d.task_id = w.depends_on
 )
 SELECT EXISTS (SELECT 1 FROM walk WHERE depends_on = $1::bigint)
 `
@@ -71,8 +63,7 @@ type DependencyCycleParams struct {
 
 // True when inserting task_id -> depends_on_task_id would close a cycle:
 // the predecessor already (transitively) depends on the dependent task.
-// Walks predecessor links (successor -> predecessor) from the predecessor
-// with a depth cap (a guard against corrupted graphs).
+// Visit every reachable predecessor once, even in a corrupted cyclic graph.
 func (q *Queries) DependencyCycle(ctx context.Context, arg DependencyCycleParams) (bool, error) {
 	row := q.db.QueryRow(ctx, dependencyCycle, arg.TaskID, arg.DependsOnTaskID)
 	var exists bool
@@ -173,6 +164,91 @@ func (q *Queries) ListDependenciesByTask(ctx context.Context, taskID int64) ([]T
 	return items, nil
 }
 
+const listScheduleDependencies = `-- name: ListScheduleDependencies :many
+SELECT d.id, d.task_id, d.depends_on_task_id, d.type, d.created_at, d.updated_at FROM task_dependencies d JOIN tasks t ON t.id = d.task_id
+WHERE t.process_id = (SELECT process_id FROM tasks WHERE id = $1::bigint) ORDER BY d.id
+`
+
+func (q *Queries) ListScheduleDependencies(ctx context.Context, taskID int64) ([]TaskDependency, error) {
+	rows, err := q.db.Query(ctx, listScheduleDependencies, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskDependency{}
+	for rows.Next() {
+		var i TaskDependency
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.DependsOnTaskID,
+			&i.Type,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listScheduleTasks = `-- name: ListScheduleTasks :many
+SELECT t.id, t.start_date, t.end_date, t.title,
+       COALESCE(t.owner_id, 0)::bigint AS owner_id,
+       COALESCE(p.owner_id, 0)::bigint AS process_owner,
+       COALESCE(pr.owner_id, 0)::bigint AS project_owner,
+       p.start_date AS process_start, p.end_date AS process_end
+FROM tasks t JOIN processes p ON p.id = t.process_id JOIN projects pr ON pr.id = p.project_id
+WHERE t.process_id = (SELECT process_id FROM tasks WHERE id = $1::bigint)
+  AND t.parent_id IS NULL ORDER BY t.id
+`
+
+type ListScheduleTasksRow struct {
+	ID           int64     `json:"id"`
+	StartDate    date.Date `json:"start_date"`
+	EndDate      date.Date `json:"end_date"`
+	Title        string    `json:"title"`
+	OwnerID      int64     `json:"owner_id"`
+	ProcessOwner int64     `json:"process_owner"`
+	ProjectOwner int64     `json:"project_owner"`
+	ProcessStart date.Date `json:"process_start"`
+	ProcessEnd   date.Date `json:"process_end"`
+}
+
+func (q *Queries) ListScheduleTasks(ctx context.Context, taskID int64) ([]ListScheduleTasksRow, error) {
+	rows, err := q.db.Query(ctx, listScheduleTasks, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListScheduleTasksRow{}
+	for rows.Next() {
+		var i ListScheduleTasksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StartDate,
+			&i.EndDate,
+			&i.Title,
+			&i.OwnerID,
+			&i.ProcessOwner,
+			&i.ProjectOwner,
+			&i.ProcessStart,
+			&i.ProcessEnd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskConstraints = `-- name: ListTaskConstraints :many
 SELECT
 	td.id,
@@ -180,10 +256,11 @@ SELECT
 	p.id AS pred_id,
 	p.title AS pred_title,
 	p.start_date AS pred_start_date,
-	p.end_date AS pred_end_date
+	p.end_date AS pred_end_date,
+	(td.depends_on_task_id = $1::bigint)::boolean AS outgoing
 FROM task_dependencies td
-JOIN tasks p ON p.id = td.depends_on_task_id
-WHERE td.task_id = $1::bigint
+JOIN tasks p ON p.id = CASE WHEN td.task_id = $1::bigint THEN td.depends_on_task_id ELSE td.task_id END
+WHERE td.task_id = $1::bigint OR td.depends_on_task_id = $1::bigint
 ORDER BY td.id ASC
 `
 
@@ -194,6 +271,7 @@ type ListTaskConstraintsRow struct {
 	PredTitle     string    `json:"pred_title"`
 	PredStartDate date.Date `json:"pred_start_date"`
 	PredEndDate   date.Date `json:"pred_end_date"`
+	Outgoing      bool      `json:"outgoing"`
 }
 
 // Incoming scheduling constraints of a task (the task as a successor): each
@@ -215,6 +293,7 @@ func (q *Queries) ListTaskConstraints(ctx context.Context, taskID int64) ([]List
 			&i.PredTitle,
 			&i.PredStartDate,
 			&i.PredEndDate,
+			&i.Outgoing,
 		); err != nil {
 			return nil, err
 		}
@@ -250,6 +329,22 @@ func (q *Queries) UpdateDependencyType(ctx context.Context, arg UpdateDependency
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateScheduleDates = `-- name: UpdateScheduleDates :exec
+UPDATE tasks SET start_date = $1::date, end_date = $2::date, updated_at = NOW()
+WHERE id = $3::bigint
+`
+
+type UpdateScheduleDatesParams struct {
+	StartDate date.Date `json:"start_date"`
+	EndDate   date.Date `json:"end_date"`
+	ID        int64     `json:"id"`
+}
+
+func (q *Queries) UpdateScheduleDates(ctx context.Context, arg UpdateScheduleDatesParams) error {
+	_, err := q.db.Exec(ctx, updateScheduleDates, arg.StartDate, arg.EndDate, arg.ID)
+	return err
 }
 
 const validateLink = `-- name: ValidateLink :one

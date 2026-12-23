@@ -207,20 +207,13 @@ func (q *Queries) RevokeSession(ctx context.Context, id int64) error {
 }
 
 const revokeSessionFamily = `-- name: RevokeSessionFamily :exec
-WITH RECURSIVE ancestors AS (
-    SELECT id, replaced_by FROM refresh_sessions WHERE id = $1::bigint
-    UNION
-    SELECT s.id, s.replaced_by FROM refresh_sessions s JOIN ancestors a ON s.id = a.replaced_by
-), descendants AS (
-    SELECT id FROM ancestors
-    UNION
-    SELECT s.id FROM refresh_sessions s JOIN descendants d ON s.replaced_by = d.id
-)
-UPDATE refresh_sessions SET revoked_at = NOW()
-WHERE id IN (SELECT id FROM descendants) AND revoked_at IS NULL
+UPDATE refresh_sessions s SET revoked_at = NOW()
+WHERE (s.user_id, s.family_id) = (
+    SELECT seed.user_id, seed.family_id FROM refresh_sessions seed WHERE seed.id = $1::bigint
+) AND s.revoked_at IS NULL
 `
 
-// Logout also revokes replacements created before its account lock was acquired.
+// Family identity survives removal of expired predecessors by the background sweep.
 func (q *Queries) RevokeSessionFamily(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, revokeSessionFamily, id)
 	return err

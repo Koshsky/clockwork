@@ -293,3 +293,16 @@ func TestDependencyListAndDeleteContracts(t *testing.T) {
 		t.Fatalf("delete error swallowed: %v", err)
 	}
 }
+
+func (r *dependencyRepository) WithPlanningWrite(ctx context.Context, write func(context.Context) error) error {
+	return write(ctx)
+}
+func (r *dependencyRepository) ListScheduleTasks(context.Context, int64) ([]sqlc.ListScheduleTasksRow, error) {
+	return nil, nil
+}
+func (r *dependencyRepository) ListScheduleDependencies(context.Context, int64) ([]sqlc.TaskDependency, error) {
+	return nil, nil
+}
+func (r *dependencyRepository) UpdateScheduleDates(context.Context, int64, date.Date, date.Date) error {
+	return nil
+}
