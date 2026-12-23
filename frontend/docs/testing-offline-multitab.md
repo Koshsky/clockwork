@@ -1,5 +1,12 @@
 # Two-tab session and offline regression
 
+The IndexedDB-based browser scenarios below are historical. The current web
+build has an HttpOnly refresh cookie and an in-memory GET cache. The desktop
+queue and session belong to Electron main, with SQLite and the OS vault.
+For current coverage see the [storage contract](no-ttl-local-storage.md),
+`tests/desktop-sync.test.cjs`, `tests/platform-session.test.cjs` and
+`tests/session-locks-http.mjs`.
+
 Run against the local Vite frontend and local backend with the current migrations:
 
 ```sh

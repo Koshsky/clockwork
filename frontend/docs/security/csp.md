@@ -23,32 +23,29 @@ included in the desktop packaging manifest.
 | Styles | Same origin and inline | Same origin and inline | Gantt positioning, themes, DOM snapshots and print-page sizing |
 | Images | Same origin, data URLs, service.mvsservice.ru | Same | PNG/SVG snapshots and the existing favicon |
 | Fonts | Same origin and data URLs | Same | Bundled fonts and DOM-to-image font embedding |
-| Connections | Same origin | Same origin and HTTP(S) | Web uses its API proxy; desktop allows the user to select a backend at runtime |
+| Connections | Same origin | Same origin | Web uses its API proxy; Electron main owns requests to the selected backend |
 | Child frames | Same origin | Same origin | Printing uses an initial about:blank iframe inheriting the parent policy |
 | Embedding the application | Blocked | Blocked | frame-ancestors none and X-Frame-Options DENY |
 | Objects and base URL changes | Blocked | Blocked | No corresponding application feature |
 
-Desktop's HTTP(S) connection exception does **not** allow remote scripts,
-frames or executable blob/data URLs. It preserves the existing editable backend
-address. Restricting connections to one selected origin would require a separate
-server-selection and document-reload design; this change does not pretend to
-provide that restriction.
+The desktop renderer connects only to its local application origin. Backend
+selection and remote HTTP(S) requests are owned by Electron main; renderer IPC
+uses the native session and business boundaries.
 
 PDF.js receives `isEvalSupported: false`. The policy never needs `unsafe-eval`,
 `unsafe-inline` for scripts, broad executable schemes, or `webSecurity: false`.
 
 ## Offline behavior
 
-The current application uses IndexedDB for cached API responses, sessions and
-its mutation queue. It does not register a Service Worker. CSP preserves this
-behavior; it does not add offline installation or cache the browser app shell.
+The web build uses an in-memory GET cache and a same-origin HttpOnly refresh
+cookie. Electron main owns SQLite snapshots and the durable mutation queue;
+refresh credentials use the OS-protected session vault. Neither build registers
+a Service Worker. See the [current storage contract](../no-ttl-local-storage.md).
 
-The six P0 tests cover API outages, reload with queued changes, recovery, lost
-responses after a backend commit, dependent temporary IDs, rejected mutations
-and reload during queue flushing. Web assets remain available from the test
-server while the API is disconnected, as does the desktop loopback server when
-the remote API is unavailable. A browser reload with *both* its web server and
-all app-shell assets unavailable is outside the existing offline contract.
+Native desktop delivery tests cover API outages, recovery, lost responses after
+backend commits, dependent temporary IDs and durable queue behavior. The desktop
+loopback server keeps the application shell available during backend outages.
+The web application still requires access to its app-shell assets.
 
 ## Verification without a build
 
@@ -62,7 +59,8 @@ The browser tests serve current Vue/TypeScript sources through an isolated Vite
 server with **enforced** CSP and HMR disabled. They do not consume or rebuild
 `dist`. They check actual PDF preview/download, Ctrl+S/Ctrl+P, printing and image
 decoding in the print iframe, days and weeks, local workers, code-injection
-probes and all six P0 recovery scenarios against a loopback backend.
+probes. The platform-specific follow-up checks exercise web API commands and
+native desktop queue delivery against a loopback backend.
 
 Set `ERP_TEST_ENV` or `ERP_TEST_PASSWORD` for local administrator credentials.
 `ERP_TEST_API` defaults to `http://127.0.0.1:8080`; only loopback backends are

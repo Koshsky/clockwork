@@ -1,4 +1,9 @@
 /**
+ * Legacy IndexedDB implementation retained for compatibility test paths.
+ * Production web builds use in-memory caching and an HttpOnly refresh cookie;
+ * Electron uses main-owned SQLite and the OS-protected session vault.
+ * The stores and retention rules below describe only the legacy implementation.
+ *
  * Minimal promise wrapper over IndexedDB (no external dependencies).
  * A single `erp-offline` database with stores:
  *  - `cache`  — API response cache (GET);

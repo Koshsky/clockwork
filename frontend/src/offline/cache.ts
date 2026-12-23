@@ -67,8 +67,10 @@ export function keyMatchesUser(key: string, userId: number | null): boolean {
 }
 
 /**
- * Cache of API responses in IndexedDB. The key is the full URL of the GET
- * request (axios.getUri).
+ * Cache of API responses keyed by the full GET URL (axios.getUri).
+ * The web adapter uses an in-memory cache; Electron delegates to native SQLite.
+ * The following local-first and app-version rules describe the legacy IndexedDB
+ * adapter, retained for compatibility tests.
  *
  * Rendering is LOCAL-FIRST: pages always read the cache (via hydrateFromCache),
  * and the network is used only by the background PULL cycle (which writes fresh
