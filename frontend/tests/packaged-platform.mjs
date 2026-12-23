@@ -64,7 +64,8 @@ async function login(page, origin, waitForRows = true) {
  await page.locator('input[autocomplete=username]').fill('admin')
  await page.locator('input[autocomplete=current-password]').fill(password)
  await page.locator('button[type=submit]').click()
- await expect(page).not.toHaveURL(/\/login/)
+ // Native login includes bounded OS-vault operations in addition to the API request.
+ await expect(page).not.toHaveURL(/\/login/, { timeout: 20000 })
  if (waitForRows) await expect(page.locator('.gantt-bar').filter({ hasText: prefix }).first()).toBeVisible({ timeout: 20000 })
 }
 async function launchNative() {
@@ -85,7 +86,8 @@ try {
  await listen(proxy); await listen(web)
  token = (await direct('POST', '/auth/login', { username: 'admin', password })).access_token
  const me = (await direct('POST', '/auth/login', { username: 'admin', password })).user
- const dates = { start_date: '2026-11-01', end_date: '2026-11-30' }
+ const fixtureDate = offset => { const date = new Date(); date.setUTCDate(date.getUTCDate() + offset); return date.toISOString().slice(0, 10) }
+ const dates = { start_date: fixtureDate(-7), end_date: fixtureDate(14) }
  project = await direct('POST', '/project', { code: prefix, owner_id: me.id, ...dates })
  const processRow = await direct('POST', '/process', { title: prefix + ' process', project_id: project.id, owner_id: me.id, ...dates })
  task = await direct('POST', '/task', { title: prefix + ' task', process_id: processRow.id, owner_id: me.id, ...dates })
