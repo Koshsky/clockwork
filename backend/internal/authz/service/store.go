@@ -12,6 +12,7 @@ import (
 	"github.com/Koshsky/erp-backend/internal/authz/engine"
 	"github.com/Koshsky/erp-backend/internal/authz/repository/sqlc"
 	"github.com/Koshsky/erp-backend/internal/config"
+	"github.com/Koshsky/erp-backend/internal/database"
 	"github.com/Koshsky/erp-backend/internal/diagnostics"
 	userdomain "github.com/Koshsky/erp-backend/internal/user/domain"
 )
@@ -42,9 +43,10 @@ type PolicyStore struct {
 	interval  time.Duration
 	stop      chan struct{}
 
-	mu      sync.RWMutex
-	users   map[int64]domain.UserContext
-	started bool
+	reloadMu sync.Mutex
+	mu       sync.RWMutex
+	users    map[int64]domain.UserContext
+	started  bool
 }
 
 // NewPolicyStore builds the policy store.
@@ -115,6 +117,11 @@ func (s *PolicyStore) Stop() {
 // assignments) and the route checks. On any error (including an empty route
 // policy set) the published state stays unchanged.
 func (s *PolicyStore) Reload(ctx context.Context) (result error) {
+	if database.AfterCommit(ctx, s.reloadCommitted) {
+		return nil
+	}
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
 	ctx = diagnostics.WithOutcomes(ctx, s.outcomes)
 	defer func() {
 		outcome := diagnostics.Ready
@@ -123,6 +130,18 @@ func (s *PolicyStore) Reload(ctx context.Context) (result error) {
 		}
 		diagnostics.Record(ctx, s.logger, diagnostics.RBAC, outcome, result)
 	}()
+	return s.repo.ReadPolicySnapshot(ctx, s.loadSnapshot)
+}
+
+func (s *PolicyStore) reloadCommitted(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, reloadTimeout)
+	defer cancel()
+	if err := s.Reload(ctx); err != nil {
+		s.logger.WarnContext(ctx, "rbac: post-commit reload failed", "error", err)
+	}
+}
+
+func (s *PolicyStore) loadSnapshot(ctx context.Context) error {
 	rules, err := s.repo.ListActiveRules(ctx)
 	if err != nil {
 		return fmt.Errorf("загрузка правил: %w", err)

@@ -244,6 +244,7 @@ func (m *Middleware) finishOperation(
 		return
 	}
 	*committed = true
+	database.RunAfterCommit(c.Request.Context())
 	m.record(c, diagnostics.Durable, diagnostics.Accepted, nil)
 	c.Header(headerOperationStatus, "confirmed")
 	writer.flush()

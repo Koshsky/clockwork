@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Passwords and password hashes are excluded from stored retry acknowledgements; a migration removes previously stored credentials.
 
+- Access permission changes are published only after the database transaction commits.
+
 ## [1.8.1] - 2026-12-08
 
 ### Removed

@@ -272,6 +272,7 @@ func (m *Middleware) finalize(
 			return
 		}
 		*committed = true
+		database.RunAfterCommit(c.Request.Context())
 		m.record(c, diagnostics.Legacy, diagnostics.Accepted, nil)
 		// Deliver the 2xx only now: the response was written by the handler,
 		// but the client sees it only once the transaction is durable.

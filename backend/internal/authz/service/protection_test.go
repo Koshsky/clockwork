@@ -44,6 +44,10 @@ type stubPolicyRepo struct {
 	presetCatalog   []sqlc.ListActivePresetsRow
 }
 
+func (s *stubPolicyRepo) ReadPolicySnapshot(ctx context.Context, read func(context.Context) error) error {
+	return read(ctx)
+}
+
 func (s *stubPolicyRepo) logCall(call string) {
 	s.callLog = append(s.callLog, call)
 }

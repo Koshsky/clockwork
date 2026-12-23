@@ -19,6 +19,10 @@ type failingPolicyRepository struct {
 	calls   int
 }
 
+func (r *failingPolicyRepository) ReadPolicySnapshot(ctx context.Context, read func(context.Context) error) error {
+	return read(ctx)
+}
+
 func (r *failingPolicyRepository) ListActiveRules(ctx context.Context) ([]sqlc.ListActivePresetRulesRow, error) {
 	r.seen = ctx
 	r.calls++
